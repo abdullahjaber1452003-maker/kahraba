@@ -168,7 +168,7 @@
         const img = new Image();
         img.onerror = reject;
         img.onload = () => {
-          const maxDim = 1024;
+          const maxDim = 720;
           let w = img.width, h = img.height;
           if (w > maxDim || h > maxDim) {
             if (w > h) { h = Math.round(h * maxDim / w); w = maxDim; }
@@ -177,7 +177,7 @@
           const canvas = document.createElement('canvas');
           canvas.width = w; canvas.height = h;
           canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-          resolve(canvas.toDataURL('image/jpeg', 0.78).split(',')[1]);
+          resolve(canvas.toDataURL('image/jpeg', 0.70).split(',')[1]);
         };
         img.src = reader.result;
       };
