@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>عداد الاشتراك — متابع الكهرباء اليومي في لبنان</title>
-  <meta name="description" content="راقب عداد اشتراك الكهرباء يومياً بلبنان، صوّر الوصل والعداد، وتابع ميزانيتك بالدولار والليرة قبل آخر الشهر." />
+  <meta name="description" content="راقب عداد اشتراك الكهرباء يومياً بلبنان، واحفظ قراءاتك بحسابك الشخصي لتبقى محفوظة دائماً." />
   <meta name="theme-color" content="#0b3b75" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
@@ -72,16 +72,47 @@
     </div>
   </div>
 
+  <!-- AUTH VIEW (PHONE + PIN) -->
+  <div id="authView" class="hidden max-w-md mx-auto px-4 pt-8 space-y-5">
+    <div class="hero-grad text-white rounded-3xl p-6 shadow-xl text-center">
+      <div class="w-14 h-14 mx-auto rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center mb-3"><i data-lucide="shield-check" class="w-8 h-8 text-amber-300"></i></div>
+      <h1 class="text-2xl font-black">عداد الاشتراك — لبنان</h1>
+      <p class="text-xs sm:text-sm text-sky-100 mt-1.5">سجّل برقمك ورمز سري من 4 أرقام لتنحفظ قراءاتك بالسحابة وما تضيع أبداً لو غيرت التليفون أو تحدّث الموقع.</p>
+    </div>
+    <div class="bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+      <form id="authForm" class="space-y-3.5">
+        <div>
+          <label for="authPhone" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">رقم الهاتف</label>
+          <input id="authPhone" type="tel" inputmode="tel" required placeholder="مثلاً: 71036413" class="w-full px-3.5 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-base font-extrabold num" />
+        </div>
+        <div>
+          <label for="authPin" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">الرمز السري (PIN من 4 أرقام)</label>
+          <input id="authPin" type="password" inputmode="numeric" minlength="4" maxlength="8" required placeholder="••••" class="w-full px-3.5 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-base font-extrabold num tracking-widest" />
+        </div>
+        <button id="authSubmitBtn" type="submit" class="w-full py-3.5 rounded-2xl bg-blue-700 hover:bg-blue-800 text-white font-extrabold text-base shadow-md">
+          دخول / إنشاء حساب جديد
+        </button>
+      </form>
+      <button id="skipAuthBtn" type="button" class="w-full py-2 text-xs font-bold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline">
+        المتابعة بدون حساب (حفظ على هذا الجهاز فقط)
+      </button>
+    </div>
+  </div>
+
+  <!-- SHARED FAMILY / DAD VIEW (?live=... or ?share=...) -->
   <div id="sharedView" class="hidden max-w-xl mx-auto px-4 pt-6 space-y-5">
     <div class="hero-grad text-white rounded-3xl p-6 shadow-xl text-center space-y-4">
-      <div class="flex items-center justify-between text-xs text-sky-100"><span id="shTitle" class="font-bold">اشتراك الكهرباء</span><span class="bg-white/15 px-2.5 py-1 rounded-full font-semibold">ملخص محدّث</span></div>
+      <div class="flex items-center justify-between text-xs text-sky-100"><span id="shTitle" class="font-bold">اشتراك الكهرباء</span><span id="shBadge" class="bg-white/15 px-2.5 py-1 rounded-full font-semibold">ملخص محدّث</span></div>
       <div><p class="text-lg font-bold text-sky-100">المجموع عليك حتى اليوم</p><div id="shTotalUsd" class="text-5xl sm:text-6xl font-black text-amber-300 num mt-2">$0.00</div><div id="shTotalLbp" class="text-xl font-bold text-white/95 num mt-1.5">0 ل.ل</div></div>
       <div class="grid grid-cols-3 gap-2.5 pt-2">
         <div class="bg-white/15 rounded-2xl p-3"><div class="text-xs text-sky-100">السابق</div><div id="shStart" class="text-xl font-extrabold num mt-0.5">0</div></div>
         <div class="bg-white/15 rounded-2xl p-3"><div class="text-xs text-sky-100">آخر قراءة</div><div id="shLatest" class="text-xl font-extrabold num mt-0.5">0</div></div>
         <div class="bg-white/15 rounded-2xl p-3"><div class="text-xs text-sky-100">الاستهلاك</div><div id="shKwh" class="text-xl font-extrabold text-amber-300 num mt-0.5">0 ك.و</div></div>
       </div>
-      <button id="openOwnTrackerBtn" type="button" class="w-full py-3.5 rounded-2xl bg-white text-blue-900 font-extrabold text-sm shadow-sm">⚡ اعمل حاسبة لاشتراكك مجاناً</button>
+      <div class="flex gap-2">
+        <button id="shRefreshBtn" type="button" class="hidden flex-1 py-3 rounded-2xl bg-amber-400 text-slate-950 font-extrabold text-sm shadow-sm">تحديث الأرقام الآن</button>
+        <button id="openOwnTrackerBtn" type="button" class="flex-1 py-3 rounded-2xl bg-white text-blue-900 font-extrabold text-sm shadow-sm">⚡ اعمل حاسبة لاشتراكك</button>
+      </div>
     </div>
     <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-xs border border-slate-200 dark:border-slate-800 p-4">
       <h2 class="text-base font-extrabold mb-3">آخر القراءات المسجلة</h2>
@@ -89,11 +120,12 @@
     </div>
   </div>
 
+  <!-- ONBOARDING SETUP VIEW -->
   <div id="setupView" class="hidden max-w-lg mx-auto px-4 pt-8 space-y-5">
     <div class="hero-grad text-white rounded-3xl p-6 shadow-xl text-center">
       <div class="w-16 h-16 mx-auto rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center mb-3"><i data-lucide="zap" class="w-9 h-9 text-amber-300"></i></div>
-      <h1 class="text-2xl font-black">عداد الاشتراك — لبنان</h1>
-      <p class="text-xs sm:text-sm text-sky-100 mt-1.5 leading-relaxed">اعرف كل يوم قديش صار عليك اشتراك كهرباء بالدولار والليرة قبل ما تتفاجأ بفاتورة آخر الشهر — مجاناً وبـ 5 ثواني.</p>
+      <h1 class="text-2xl font-black">جهّز عدادك الأول</h1>
+      <p class="text-xs sm:text-sm text-sky-100 mt-1.5 leading-relaxed">أدخل بيانات آخر وصل لمرة واحدة — وبعدها كل يوم بتحط رقم العداد فقط.</p>
     </div>
     <div class="bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-slate-200 dark:border-slate-800 p-5 space-y-4">
       <label for="receiptPhotoInput" class="cursor-pointer w-full py-3.5 px-4 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm shadow-sm flex items-center justify-center gap-2"><i data-lucide="camera" class="w-5 h-5"></i><span id="receiptScanText">📷 صوّر آخر وصل اشتراك (تعبئة تلقائية)</span></label>
@@ -119,6 +151,7 @@
     </div>
   </div>
 
+  <!-- MAIN APP -->
   <div id="mainApp" class="hidden">
     <header class="hero-grad text-white shadow-lg pb-6">
       <div class="max-w-4xl mx-auto px-4 pt-4 space-y-4">
@@ -127,14 +160,17 @@
             <div class="w-9 h-9 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0"><i data-lucide="zap" class="w-5 h-5 text-amber-300"></i></div>
             <div class="min-w-0">
               <div class="flex items-center gap-1.5">
-                <select id="meterSwitcher" aria-label="اختر الاشتراك" class="bg-white/15 hover:bg-white/20 text-white font-extrabold text-sm sm:text-base rounded-xl px-2.5 py-1 outline-none border border-white/20 cursor-pointer max-w-[180px] sm:max-w-[260px] truncate"></select>
+                <select id="meterSwitcher" aria-label="اختر الاشتراك" class="bg-white/15 hover:bg-white/20 text-white font-extrabold text-sm sm:text-base rounded-xl px-2.5 py-1 outline-none border border-white/20 cursor-pointer max-w-[165px] sm:max-w-[250px] truncate"></select>
                 <button id="addMeterBtn" type="button" title="إضافة عداد جديد" class="p-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 shrink-0"><i data-lucide="plus" class="w-4 h-4"></i></button>
               </div>
-              <p id="hdrMonth" class="text-[11px] text-sky-100/90 mt-0.5 truncate">الشهر الحالي</p>
+              <div class="flex items-center gap-2 mt-0.5">
+                <span id="hdrMonth" class="text-[11px] text-sky-100/90 truncate">الشهر الحالي</span>
+                <span id="cloudBadge" class="text-[10px] font-bold bg-white/15 px-2 py-0.5 rounded-full">حفظ محلي</span>
+              </div>
             </div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <button id="installPwaBtn" type="button" class="hidden items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-extrabold bg-amber-400 text-slate-950"><i data-lucide="download" class="w-3.5 h-3.5"></i><span>تثبيت</span></button>
+            <button id="accountBtn" type="button" title="الحساب والمزامنة" class="p-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20"><i data-lucide="user" class="w-4 h-4"></i></button>
             <button id="themeToggleBtn" type="button" aria-label="تبديل الوضع الليلي" class="p-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20"><i data-lucide="moon" class="w-4 h-4"></i></button>
             <button id="newMonthBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-extrabold bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-xs"><i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i><span>شهر جديد</span></button>
           </div>

@@ -1,13 +1,15 @@
 (function () {
-  const AI_WORKER_URL = '';
+  const API_URL = 'https://kahrabakv.abdullahjaber1452003.workers.dev';
   const MINISTRY_REF_RATE = 0.58;
 
   const STORAGE_KEY = 'lb_kahraba_app_v3';
+  const AUTH_KEY = 'lb_kahraba_auth_v1';
   const THEME_KEY = 'lb_kahraba_theme';
+
   let appData = null;
+  let authSession = null; // { token, shareId, phone } or { guest: true }
   let chart = null;
   let modalCb = null;
-  let deferredPwaPrompt = null;
 
   function encodeB64(str) {
     const bytes = new TextEncoder().encode(str);
@@ -22,39 +24,72 @@
     return new TextDecoder().decode(bytes);
   }
 
-  function initTheme() {
-    try { if (localStorage.getItem(THEME_KEY) === 'dark') document.documentElement.classList.add('dark'); } catch (e) {}
-  }
-  initTheme();
+  try { if (localStorage.getItem(THEME_KEY) === 'dark') document.documentElement.classList.add('dark'); } catch (e) {}
 
-  window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault();
-    deferredPwaPrompt = e;
-    const btn = document.getElementById('installPwaBtn');
-    if (btn) { btn.classList.remove('hidden'); btn.classList.add('inline-flex'); }
-  });
+  function loadAuth() {
+    try { const r = localStorage.getItem(AUTH_KEY); return r ? JSON.parse(r) : null; } catch (e) { return null; }
+  }
+  function saveAuth(s) {
+    authSession = s;
+    try { if (s) localStorage.setItem(AUTH_KEY, JSON.stringify(s)); else localStorage.removeItem(AUTH_KEY); } catch (e) {}
+  }
 
   function loadAppData() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.meters) && parsed.meters.length) return parsed;
-      }
-      const old = localStorage.getItem('lb_kahraba_public_v2') || localStorage.getItem('lb_kahraba_public_v1');
-      if (old) {
-        const o = JSON.parse(old);
-        if (o && o.settings) {
-          const id = 'm_' + Date.now();
-          return { activeId: id, meters: [{ id, settings: { budgetUsd: 100, ...o.settings }, readings: o.readings || [], archive: o.archive || [] }] };
-        }
+        const p = JSON.parse(raw);
+        if (p && Array.isArray(p.meters) && p.meters.length) return p;
       }
     } catch (e) {}
     return null;
   }
+  function saveLocalOnly() {
+    try { if (appData) localStorage.setItem(STORAGE_KEY, JSON.stringify(appData)); } catch (e) {}
+  }
 
-  function saveAppData() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appData)); } catch (e) {}
+  function setCloudBadge(txt) {
+    const el = document.getElementById('cloudBadge');
+    if (el) el.textContent = txt;
+  }
+
+  async function syncToCloud() {
+    saveLocalOnly();
+    if (!authSession || !authSession.token || !appData) {
+      setCloudBadge('حفظ محلي');
+      return;
+    }
+    setCloudBadge('جاري الحفظ...');
+    try {
+      const res = await fetch(`${API_URL}/api/data`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authSession.token}` },
+        body: JSON.stringify({ data: appData })
+      });
+      if (res.ok) setCloudBadge('محفوظ بالسحابة ✓');
+      else setCloudBadge('تعذّر الحفظ');
+    } catch (e) {
+      setCloudBadge('حفظ مؤقت بالجهاز');
+    }
+  }
+
+  async function pullFromCloud() {
+    if (!authSession || !authSession.token) return;
+    setCloudBadge('جاري التحديث...');
+    try {
+      const res = await fetch(`${API_URL}/api/data`, { headers: { Authorization: `Bearer ${authSession.token}` } });
+      if (res.status === 401) { saveAuth(null); showScreen('auth'); return; }
+      const json = await res.json();
+      if (json.ok && json.shareId) { authSession.shareId = json.shareId; saveAuth(authSession); }
+      if (json.ok && json.data && Array.isArray(json.data.meters) && json.data.meters.length) {
+        appData = json.data;
+        saveLocalOnly();
+        renderApp();
+      }
+      setCloudBadge('محفوظ بالسحابة ✓');
+    } catch (e) {
+      setCloudBadge('حفظ محلي');
+    }
   }
 
   function activeMeter() {
@@ -101,9 +136,15 @@
     modalCb = null;
   }
 
+  function showScreen(name) {
+    ['authView', 'setupView', 'mainApp', 'sharedView'].forEach(id => {
+      document.getElementById(id).classList.toggle('hidden', id !== name + 'View' && id !== name);
+    });
+    if (window.lucide) window.lucide.createIcons();
+  }
+
   function openEntryModal(prefillVal = '') {
-    const m = activeMeter();
-    const sum = compute(m);
+    const m = activeMeter(), sum = compute(m);
     document.getElementById('entryLastHint').textContent = `آخر قراءة مسجلة: ${fmtNum(sum.latestMeter)} ك.واط`;
     const inp = document.getElementById('readingInput');
     inp.value = prefillVal;
@@ -145,19 +186,19 @@
   }
 
   async function scanPhotoWithAI(file, mode) {
-    if (!AI_WORKER_URL || !AI_WORKER_URL.startsWith('https://')) {
-      showToast('ميزة قراءة الصور تُفعّل بعد ربط Cloudflare Worker — يمكنك الإدخال يدوياً الآن', 'info');
-      if (mode === 'meter') openEntryModal();
-      return null;
-    }
     const base64 = await compressImage(file);
-    const res = await fetch(AI_WORKER_URL, {
+    const res = await fetch(`${API_URL}/api/scan`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ base64, mimeType: 'image/jpeg', mode })
     });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    return await res.json();
+    const data = await res.json();
+    if (data && data.error === 'missing_gemini_key') {
+      showToast('أضف GEMINI_API_KEY في Cloudflare لتفعيل قراءة الصور', 'info');
+      if (mode === 'meter') openEntryModal();
+      return null;
+    }
+    return data;
   }
 
   function compute(meterObj) {
@@ -180,41 +221,64 @@
     const totalUsd = kwhUsd + (Number(s.fixedFee) || 0);
     const avgKwh = rows.length ? totalKwh / rows.length : 0;
     const avgUsd = avgKwh * (Number(s.kwhPrice) || 0);
-    const fKwh = avgKwh * 30;
-    const fUsd = fKwh * (Number(s.kwhPrice) || 0) + (Number(s.fixedFee) || 0);
-    return { rows, latestRow, latestMeter, totalKwh, kwhUsd, totalUsd, avgKwh, avgUsd, fKwh, fUsd };
+    return { rows, latestRow, latestMeter, totalKwh, kwhUsd, totalUsd, avgKwh, avgUsd, fKwh: avgKwh * 30, fUsd: avgKwh * 30 * (Number(s.kwhPrice) || 0) + (Number(s.fixedFee) || 0) };
   }
 
-  const shareParam = new URLSearchParams(window.location.search).get('share');
+  function renderSharedMeter(meterObj) {
+    const sum = compute(meterObj);
+    document.getElementById('shTitle').textContent = `${meterObj.settings.title} • ${meterObj.settings.monthLabel}`;
+    document.getElementById('shTotalUsd').textContent = fmtUsd(sum.totalUsd);
+    document.getElementById('shTotalLbp').textContent = fmtLbp(sum.totalUsd, meterObj.settings.exchangeRate);
+    document.getElementById('shStart').textContent = fmtNum(meterObj.settings.startMeter);
+    document.getElementById('shLatest').textContent = fmtNum(sum.latestMeter);
+    document.getElementById('shKwh').textContent = `${fmtNum(sum.totalKwh)} ك.و`;
+    document.getElementById('shReadingsList').innerHTML = sum.rows.length
+      ? [...sum.rows].reverse().slice(0, 10).map(r => `
+          <div class="py-3 flex items-center justify-between">
+            <div><div class="font-bold num">${fmtDate(r.date)}</div><div class="text-xs text-slate-500">عداد: <b class="num">${fmtNum(r.meter)}</b> • اليوم: <b class="num">+${fmtNum(r.dailyKwh)} ك.و</b></div></div>
+            <div class="font-extrabold text-blue-800 dark:text-sky-400 text-base num">${fmtUsd(r.cumBillUsd)}</div>
+          </div>`).join('')
+      : '<p class="py-4 text-center text-slate-500">لا توجد قراءات بعد.</p>';
+  }
+
+  // Handle Shared / Live Family Links
+  const params = new URLSearchParams(window.location.search);
+  const liveId = params.get('live');
+  const shareParam = params.get('share');
+
+  if (liveId) {
+    showScreen('shared');
+    document.getElementById('shBadge').textContent = 'مباشر حيّ ✓';
+    const refBtn = document.getElementById('shRefreshBtn');
+    refBtn.classList.remove('hidden');
+    async function loadLive() {
+      document.getElementById('shBadge').textContent = 'جاري التحديث...';
+      try {
+        const r = await fetch(`${API_URL}/api/live?id=${encodeURIComponent(liveId)}&_t=${Date.now()}`);
+        const d = await r.json();
+        if (d.ok && d.meter) {
+          renderSharedMeter(d.meter);
+          document.getElementById('shBadge').textContent = 'محدّث تلقائياً ✓';
+        }
+      } catch (e) { document.getElementById('shBadge').textContent = 'تعذّر التحديث'; }
+    }
+    refBtn.addEventListener('click', loadLive);
+    document.getElementById('openOwnTrackerBtn').addEventListener('click', () => { window.location.href = window.location.origin + window.location.pathname; });
+    loadLive();
+    return;
+  }
+
   if (shareParam) {
     try {
-      const sharedState = JSON.parse(decodeB64(shareParam));
-      const sum = compute(sharedState);
-      document.getElementById('sharedView').classList.remove('hidden');
-      document.getElementById('shTitle').textContent = `${sharedState.settings.title} • ${sharedState.settings.monthLabel}`;
-      document.getElementById('shTotalUsd').textContent = fmtUsd(sum.totalUsd);
-      document.getElementById('shTotalLbp').textContent = fmtLbp(sum.totalUsd, sharedState.settings.exchangeRate);
-      document.getElementById('shStart').textContent = fmtNum(sharedState.settings.startMeter);
-      document.getElementById('shLatest').textContent = fmtNum(sum.latestMeter);
-      document.getElementById('shKwh').textContent = `${fmtNum(sum.totalKwh)} ك.و`;
-      document.getElementById('shReadingsList').innerHTML = sum.rows.length
-        ? [...sum.rows].reverse().slice(0, 10).map(r => `
-            <div class="py-3 flex items-center justify-between">
-              <div><div class="font-bold num">${fmtDate(r.date)}</div><div class="text-xs text-slate-500">عداد: <b class="num">${fmtNum(r.meter)}</b> • اليوم: <b class="num">+${fmtNum(r.dailyKwh)} ك.و</b></div></div>
-              <div class="font-extrabold text-blue-800 dark:text-sky-400 text-base num">${fmtUsd(r.cumBillUsd)}</div>
-            </div>`).join('')
-        : '<p class="py-4 text-center text-slate-500">لا توجد قراءات بعد.</p>';
-      document.getElementById('openOwnTrackerBtn').addEventListener('click', () => {
-        window.location.href = window.location.origin + window.location.pathname;
-      });
-      if (window.lucide) window.lucide.createIcons();
+      showScreen('shared');
+      renderSharedMeter(JSON.parse(decodeB64(shareParam)));
+      document.getElementById('openOwnTrackerBtn').addEventListener('click', () => { window.location.href = window.location.origin + window.location.pathname; });
       return;
     } catch (e) {}
   }
 
   function updateLivePreview() {
-    const m = activeMeter();
-    if (!m) return;
+    const m = activeMeter(); if (!m) return;
     const raw = document.getElementById('readingInput').value;
     const p = document.getElementById('livePreview');
     if (!raw) { p.classList.add('hidden'); return; }
@@ -233,16 +297,12 @@
   }
 
   function renderApp() {
-    const m = activeMeter();
-    if (!m) return;
-    const s = m.settings;
-    const sum = compute(m);
-
+    const m = activeMeter(); if (!m) return;
+    const s = m.settings, sum = compute(m);
     const sw = document.getElementById('meterSwitcher');
     sw.innerHTML = appData.meters.map(item => `<option value="${item.id}" class="text-slate-900">${esc(item.settings.title)}</option>`).join('');
     sw.value = m.id;
     document.getElementById('deleteMeterBtn').classList.toggle('hidden', appData.meters.length <= 1);
-
     document.getElementById('hdrMonth').textContent = s.monthLabel;
     document.getElementById('kpiStart').textContent = fmtNum(s.startMeter);
     document.getElementById('kpiLatest').textContent = fmtNum(sum.latestMeter);
@@ -250,37 +310,19 @@
     document.getElementById('kpiTotalUsd').textContent = fmtUsd(sum.totalUsd);
     document.getElementById('kpiTotalLbp').textContent = fmtLbp(sum.totalUsd, s.exchangeRate);
 
-    const budget = Number(s.budgetUsd) || 0;
-    const bWrap = document.getElementById('budgetWrap');
-    const bBar = document.getElementById('budgetBar');
-    const bTxt = document.getElementById('budgetStatusText');
+    const budget = Number(s.budgetUsd) || 0, bBar = document.getElementById('budgetBar'), bTxt = document.getElementById('budgetStatusText');
     if (budget > 0) {
-      bWrap.classList.remove('hidden');
-      const pct = Math.min(100, Math.round((sum.totalUsd / budget) * 100));
-      const rem = budget - sum.totalUsd;
+      const pct = Math.min(100, Math.round((sum.totalUsd / budget) * 100)), rem = budget - sum.totalUsd;
       bBar.style.width = pct + '%';
-      if (pct >= 100) {
-        bBar.className = 'h-full rounded-full bg-rose-400 transition-all duration-300';
-        bTxt.innerHTML = `⚠️ تجاوزت السقف (<span class="num">${fmtUsd(budget)}</span>) بـ <span class="num">${fmtUsd(Math.abs(rem))}</span>`;
-      } else if (pct >= 75) {
-        bBar.className = 'h-full rounded-full bg-amber-300 transition-all duration-300';
-        bTxt.innerHTML = `وصلت <span class="num">${pct}%</span> من السقف • بقي <span class="num">${fmtUsd(rem)}</span>`;
-      } else {
-        bBar.className = 'h-full rounded-full bg-emerald-400 transition-all duration-300';
-        bTxt.innerHTML = `بقي <span class="num">${fmtUsd(rem)}</span> على سقفك الشهري (<span class="num">${fmtUsd(budget)}</span>)`;
-      }
-    } else {
-      bTxt.textContent = 'لم تحدد سقفاً شهرياً بعد';
-      bBar.style.width = '0%';
-    }
+      if (pct >= 100) { bBar.className = 'h-full rounded-full bg-rose-400'; bTxt.innerHTML = `⚠️ تجاوزت السقف (<span class="num">${fmtUsd(budget)}</span>) بـ <span class="num">${fmtUsd(Math.abs(rem))}</span>`; }
+      else if (pct >= 75) { bBar.className = 'h-full rounded-full bg-amber-300'; bTxt.innerHTML = `وصلت <span class="num">${pct}%</span> • بقي <span class="num">${fmtUsd(rem)}</span>`; }
+      else { bBar.className = 'h-full rounded-full bg-emerald-400'; bTxt.innerHTML = `بقي <span class="num">${fmtUsd(rem)}</span> على سقفك (<span class="num">${fmtUsd(budget)}</span>)`; }
+    } else { bTxt.textContent = 'لم تحدد سقفاً شهرياً'; bBar.style.width = '0%'; }
 
     const diffPct = Math.round(((Number(s.kwhPrice) - MINISTRY_REF_RATE) / MINISTRY_REF_RATE) * 100);
-    const minEl = document.getElementById('ministryText');
-    if (diffPct <= 5) {
-      minEl.innerHTML = `تسعيرة اشتراكك قريبة من التسعيرة المرجعية (<span class="num">$${MINISTRY_REF_RATE}</span>) ✓`;
-    } else {
-      minEl.innerHTML = `تسعيرتك أعلى بـ <span class="text-rose-600 dark:text-rose-400 num font-extrabold">${diffPct}%</span> من التسعيرة المرجعية (<span class="num">$${MINISTRY_REF_RATE}</span>)`;
-    }
+    document.getElementById('ministryText').innerHTML = diffPct <= 5
+      ? `تسعيرة اشتراكك قريبة من المرجعية (<span class="num">$${MINISTRY_REF_RATE}</span>) ✓`
+      : `تسعيرتك أعلى بـ <span class="text-rose-600 dark:text-rose-400 num font-extrabold">${diffPct}%</span> من المرجعية (<span class="num">$${MINISTRY_REF_RATE}</span>)`;
 
     document.getElementById('badgeRate').textContent = fmtUsd(s.kwhPrice);
     document.getElementById('badgeFee').textContent = fmtUsd(s.fixedFee);
@@ -313,46 +355,79 @@
     document.getElementById('setBudget').value = s.budgetUsd || '';
     document.getElementById('setLbp').value = s.exchangeRate;
 
-    const arch = document.getElementById('archiveList');
-    arch.innerHTML = (m.archive && m.archive.length)
-      ? m.archive.map(a => `
-          <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3.5 flex items-center justify-between">
-            <div><div class="font-extrabold text-sm">${esc(a.monthLabel)}</div><div class="text-xs text-slate-500 num">${fmtNum(a.startMeter)} → ${fmtNum(a.endMeter)} (${fmtNum(a.totalKwh)} ك.و)</div></div>
-            <div class="font-extrabold text-blue-800 dark:text-sky-400 num">${fmtUsd(a.totalUsd)}</div>
-          </div>`).join('')
+    document.getElementById('archiveList').innerHTML = (m.archive && m.archive.length)
+      ? m.archive.map(a => `<div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3.5 flex items-center justify-between"><div><div class="font-extrabold text-sm">${esc(a.monthLabel)}</div><div class="text-xs text-slate-500 num">${fmtNum(a.startMeter)} → ${fmtNum(a.endMeter)} (${fmtNum(a.totalKwh)} ك.و)</div></div><div class="font-extrabold text-blue-800 dark:text-sky-400 num">${fmtUsd(a.totalUsd)}</div></div>`).join('')
       : '<p class="text-sm text-slate-500">لا توجد أشهر مؤرشفة بعد.</p>';
 
-    const emptyC = document.getElementById('chartEmpty');
-    const canvas = document.getElementById('consumptionChart');
-    if (!sum.rows.length) {
-      emptyC.classList.remove('hidden');
-      if (chart) { chart.destroy(); chart = null; }
-    } else {
+    const emptyC = document.getElementById('chartEmpty'), canvas = document.getElementById('consumptionChart');
+    if (!sum.rows.length) { emptyC.classList.remove('hidden'); if (chart) { chart.destroy(); chart = null; } }
+    else {
       emptyC.classList.add('hidden');
       if (chart) chart.destroy();
       const isDark = document.documentElement.classList.contains('dark');
       chart = new Chart(canvas.getContext('2d'), {
         type: 'bar',
         data: { labels: sum.rows.map(r => fmtDate(r.date).slice(0, 5)), datasets: [{ data: sum.rows.map(r => r.dailyKwh), backgroundColor: isDark ? 'rgba(56,189,248,0.85)' : 'rgba(20,86,168,0.88)', borderRadius: 8, maxBarThickness: 32 }] },
-        options: {
-          responsive: true, maintainAspectRatio: false,
-          plugins: { legend: { display: false } },
-          scales: {
-            y: { beginAtZero: true, grid: { color: isDark ? '#1e293b' : '#f1f5f9' }, ticks: { color: isDark ? '#94a3b8' : '#475569' } },
-            x: { grid: { display: false }, ticks: { color: isDark ? '#94a3b8' : '#475569' } }
-          }
-        }
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, grid: { color: isDark ? '#1e293b' : '#f1f5f9' }, ticks: { color: isDark ? '#94a3b8' : '#475569' } }, x: { grid: { display: false }, ticks: { color: isDark ? '#94a3b8' : '#475569' } } } }
       });
     }
     if (window.lucide) window.lucide.createIcons();
   }
 
-  document.getElementById('installPwaBtn').addEventListener('click', async () => {
-    if (!deferredPwaPrompt) return;
-    deferredPwaPrompt.prompt();
-    await deferredPwaPrompt.userChoice;
-    deferredPwaPrompt = null;
-    document.getElementById('installPwaBtn').classList.add('hidden');
+  // Auth Handlers
+  document.getElementById('authForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const phone = document.getElementById('authPhone').value.trim();
+    const pin = document.getElementById('authPin').value.trim();
+    const btn = document.getElementById('authSubmitBtn');
+    btn.textContent = 'جاري التحقق...'; btn.disabled = true;
+    try {
+      const existingLocal = loadAppData();
+      const res = await fetch(`${API_URL}/api/auth`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, pin, initialData: existingLocal })
+      });
+      const json = await res.json();
+      if (!json.ok) { showToast(json.error || 'خطأ في الدخول', 'error'); }
+      else {
+        saveAuth({ token: json.token, shareId: json.shareId, phone });
+        if (json.data && Array.isArray(json.data.meters) && json.data.meters.length) {
+          appData = json.data; saveLocalOnly();
+          showScreen('mainApp'); renderApp();
+        } else if (existingLocal) {
+          appData = existingLocal;
+          showScreen('mainApp'); renderApp(); await syncToCloud();
+        } else {
+          showScreen('setup');
+        }
+        setCloudBadge('محفوظ بالسحابة ✓');
+        showToast(json.isNew ? 'تم إنشاء حسابك وحفظه بالسحابة ✓' : 'تم تسجيل الدخول واستعادة بياناتك ✓', 'success');
+      }
+    } catch (err) {
+      showToast('تعذّر الاتصال بالسحابة، تأكد من الإنترنت', 'error');
+    }
+    btn.textContent = 'دخول / إنشاء حساب جديد'; btn.disabled = false;
+  });
+
+  document.getElementById('skipAuthBtn').addEventListener('click', () => {
+    saveAuth({ guest: true });
+    if (appData && appData.meters.length) { showScreen('mainApp'); renderApp(); }
+    else showScreen('setup');
+  });
+
+  document.getElementById('accountBtn').addEventListener('click', () => {
+    if (authSession && authSession.token) {
+      openModal({
+        title: 'حسابك السحابي',
+        bodyHtml: `<p class="mb-2">مسجّل بالرقم: <b class="num">${esc(authSession.phone)}</b></p><p class="text-xs text-slate-500">جميع عداداتك وقراءاتك محفوظة تلقائياً في السحابة.</p>`,
+        confirmLabel: 'تسجيل الخروج',
+        confirmClass: 'bg-rose-600 hover:bg-rose-700',
+        onConfirm: () => { saveAuth(null); showScreen('auth'); }
+      });
+    } else {
+      showScreen('auth');
+    }
   });
 
   document.getElementById('themeToggleBtn').addEventListener('click', () => {
@@ -361,31 +436,17 @@
     renderApp();
   });
 
-  document.getElementById('meterSwitcher').addEventListener('change', (e) => {
-    appData.activeId = e.target.value;
-    saveAppData(); renderApp();
-  });
+  document.getElementById('meterSwitcher').addEventListener('change', (e) => { appData.activeId = e.target.value; renderApp(); syncToCloud(); });
 
   document.getElementById('addMeterBtn').addEventListener('click', () => {
     openModal({
       title: 'إضافة اشتراك / عداد جديد',
-      bodyHtml: `
-        <div class="space-y-3">
-          <div><label class="block text-xs font-bold mb-1">اسم الاشتراك (مثلاً: المحل أو بيت الأهل)</label><input id="nmTitle" type="text" placeholder="اشتراك المحل" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold" /></div>
-          <div class="grid grid-cols-2 gap-2">
-            <div><label class="block text-xs font-bold mb-1">العداد السابق</label><input id="nmStart" type="number" step="0.1" placeholder="1000" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-extrabold num" /></div>
-            <div><label class="block text-xs font-bold mb-1">سعر الكيلو ($)</label><input id="nmRate" type="number" step="0.001" value="0.65" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold num" /></div>
-          </div>
-        </div>`,
+      bodyHtml: `<div class="space-y-3"><div><label class="block text-xs font-bold mb-1">اسم الاشتراك</label><input id="nmTitle" type="text" placeholder="اشتراك المحل" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold" /></div><div class="grid grid-cols-2 gap-2"><div><label class="block text-xs font-bold mb-1">العداد السابق</label><input id="nmStart" type="number" step="0.1" placeholder="1000" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-extrabold num" /></div><div><label class="block text-xs font-bold mb-1">سعر الكيلو ($)</label><input id="nmRate" type="number" step="0.001" value="0.65" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold num" /></div></div></div>`,
       confirmLabel: 'إضافة',
       onConfirm: () => {
-        const title = document.getElementById('nmTitle').value.trim() || 'اشتراك جديد';
-        const start = parseFloat(document.getElementById('nmStart').value) || 0;
-        const rate = parseFloat(document.getElementById('nmRate').value) || 0.65;
-        const id = 'm_' + Date.now();
+        const title = document.getElementById('nmTitle').value.trim() || 'اشتراك جديد', start = parseFloat(document.getElementById('nmStart').value) || 0, rate = parseFloat(document.getElementById('nmRate').value) || 0.65, id = 'm_' + Date.now();
         appData.meters.push({ id, settings: { title, monthLabel: 'الشهر الحالي', startMeter: start, kwhPrice: rate, fixedFee: 6.00, budgetUsd: 100, exchangeRate: 89500 }, readings: [], archive: [] });
-        appData.activeId = id;
-        saveAppData(); renderApp();
+        appData.activeId = id; renderApp(); syncToCloud();
         showToast(`تمت إضافة "${title}"`, 'success');
       }
     });
@@ -396,19 +457,13 @@
     const cur = activeMeter();
     openModal({
       title: 'حذف الاشتراك', bodyHtml: `هل تريد حذف "${esc(cur.settings.title)}" وسجله؟`, confirmLabel: 'حذف', confirmClass: 'bg-rose-600 hover:bg-rose-700',
-      onConfirm: () => {
-        appData.meters = appData.meters.filter(x => x.id !== cur.id);
-        appData.activeId = appData.meters[0].id;
-        saveAppData(); renderApp();
-      }
+      onConfirm: () => { appData.meters = appData.meters.filter(x => x.id !== cur.id); appData.activeId = appData.meters[0].id; renderApp(); syncToCloud(); }
     });
   });
 
   document.getElementById('receiptPhotoInput').addEventListener('change', async (e) => {
-    const file = e.target.files && e.target.files[0];
-    if (!file) return;
-    const lbl = document.getElementById('receiptScanText');
-    lbl.textContent = '⏳ جاري قراءة الوصل...';
+    const file = e.target.files && e.target.files[0]; if (!file) return;
+    const lbl = document.getElementById('receiptScanText'); lbl.textContent = '⏳ جاري قراءة الوصل...';
     try {
       const data = await scanPhotoWithAI(file, 'receipt');
       if (data && Number.isFinite(data.currentMeter)) {
@@ -418,43 +473,30 @@
         if (Number.isFinite(data.kwhPrice) && data.kwhPrice > 0) document.getElementById('onbRate').value = data.kwhPrice;
         showToast('تم قراءة الوصل تلقائياً!', 'success');
       }
-    } catch (err) { showToast('تعذّرت قراءة الصورة، أدخل الأرقام يدوياً', 'error'); }
-    lbl.textContent = '📷 صوّر آخر وصل اشتراك (تعبئة تلقائية)';
-    e.target.value = '';
+    } catch (err) { showToast('تعذّرت قراءة الصورة', 'error'); }
+    lbl.textContent = '📷 صوّر آخر وصل اشتراك (تعبئة تلقائية)'; e.target.value = '';
   });
 
   document.getElementById('meterPhotoInput').addEventListener('change', async (e) => {
-    const file = e.target.files && e.target.files[0];
-    if (!file) return;
-    const lbl = document.getElementById('meterScanText');
-    lbl.textContent = '⏳ جاري القراءة...';
+    const file = e.target.files && e.target.files[0]; if (!file) return;
+    const lbl = document.getElementById('meterScanText'); lbl.textContent = '⏳ جاري القراءة...';
     try {
       const data = await scanPhotoWithAI(file, 'meter');
-      if (data && Number.isFinite(data.meter)) {
-        openEntryModal(data.meter);
-        showToast(`تم قراءة العداد: ${data.meter}`, 'success');
-      } else if (data) {
-        openEntryModal();
-        showToast('الرقم غير واضح بالصورة، اكتبه يدوياً', 'error');
-      }
+      if (data && Number.isFinite(data.meter)) { openEntryModal(data.meter); showToast(`تم قراءة العداد: ${data.meter}`, 'success'); }
+      else if (data) { openEntryModal(); showToast('الرقم غير واضح بالصورة', 'error'); }
     } catch (err) { openEntryModal(); showToast('تعذّرت قراءة الصورة', 'error'); }
-    lbl.textContent = 'صوّر العداد';
-    e.target.value = '';
+    lbl.textContent = 'صوّر العداد'; e.target.value = '';
   });
 
   document.getElementById('openEntryModalBtn').addEventListener('click', () => openEntryModal());
   document.getElementById('closeEntryModalBtn').addEventListener('click', closeEntryModal);
   document.getElementById('entryModal').addEventListener('click', (e) => { if (e.target.id === 'entryModal') closeEntryModal(); });
-
   document.getElementById('toggleRateHelperBtn').addEventListener('click', () => document.getElementById('rateHelperBox').classList.toggle('hidden'));
   document.getElementById('calcRateBtn').addEventListener('click', () => {
-    const bill = parseFloat(document.getElementById('helpBill').value);
-    const kwh = parseFloat(document.getElementById('helpKwh').value);
-    const fee = parseFloat(document.getElementById('onbFee').value) || 0;
+    const bill = parseFloat(document.getElementById('helpBill').value), kwh = parseFloat(document.getElementById('helpKwh').value), fee = parseFloat(document.getElementById('onbFee').value) || 0;
     if (!bill || !kwh || kwh <= 0) { showToast('أدخل قيمة الفاتورة والاستهلاك أولاً', 'error'); return; }
     const rate = Math.max(0, (bill - fee) / kwh);
-    document.getElementById('onbRate').value = rate.toFixed(3);
-    document.getElementById('rateHelperBox').classList.add('hidden');
+    document.getElementById('onbRate').value = rate.toFixed(3); document.getElementById('rateHelperBox').classList.add('hidden');
     showToast(`سعر الكيلو عندك هو ${fmtUsd(rate)}`, 'success');
   });
 
@@ -463,25 +505,9 @@
     const id = 'm_' + Date.now();
     appData = {
       activeId: id,
-      meters: [{
-        id,
-        settings: {
-          title: document.getElementById('onbName').value.trim() || 'اشتراك البيت',
-          monthLabel: 'الشهر الحالي',
-          startMeter: parseFloat(document.getElementById('onbStart').value) || 0,
-          kwhPrice: parseFloat(document.getElementById('onbRate').value) || 0.65,
-          fixedFee: parseFloat(document.getElementById('onbFee').value) || 0,
-          budgetUsd: parseFloat(document.getElementById('onbBudget').value) || 100,
-          exchangeRate: 89500
-        },
-        readings: [],
-        archive: []
-      }]
+      meters: [{ id, settings: { title: document.getElementById('onbName').value.trim() || 'اشتراك البيت', monthLabel: 'الشهر الحالي', startMeter: parseFloat(document.getElementById('onbStart').value) || 0, kwhPrice: parseFloat(document.getElementById('onbRate').value) || 0.65, fixedFee: parseFloat(document.getElementById('onbFee').value) || 0, budgetUsd: parseFloat(document.getElementById('onbBudget').value) || 100, exchangeRate: 89500 }, readings: [], archive: [] }]
     };
-    saveAppData();
-    document.getElementById('setupView').classList.add('hidden');
-    document.getElementById('mainApp').classList.remove('hidden');
-    renderApp();
+    showScreen('mainApp'); renderApp(); syncToCloud();
   });
 
   document.querySelectorAll('.tab-btn').forEach(btn => {
@@ -494,50 +520,33 @@
   });
 
   document.getElementById('readingInput').addEventListener('input', updateLivePreview);
-
   document.getElementById('readingForm').addEventListener('submit', (e) => {
     e.preventDefault();
-    const m = activeMeter(), sum = compute(m);
-    const val = parseFloat(document.getElementById('readingInput').value);
+    const m = activeMeter(), sum = compute(m), val = parseFloat(document.getElementById('readingInput').value);
     if (!Number.isFinite(val) || val < sum.latestMeter) { showToast(`أدخل رقماً يساوي أو أكبر من ${fmtNum(sum.latestMeter)}`, 'error'); return; }
     m.readings.push({ id: 'r_' + Date.now(), date: document.getElementById('dateInput').value || todayISO(), meter: val, note: document.getElementById('noteInput').value.trim() });
-    saveAppData(); closeEntryModal(); renderApp();
+    closeEntryModal(); renderApp(); syncToCloud();
     showToast('تم حفظ القراءة وتحديث المجموع', 'success');
   });
 
   document.getElementById('readingsBody').addEventListener('click', (e) => {
-    const b = e.target.closest('.del-btn');
-    if (!b) return;
+    const b = e.target.closest('.del-btn'); if (!b) return;
     const id = b.getAttribute('data-del');
-    openModal({
-      title: 'حذف القراءة', bodyHtml: 'هل تريد حذف هذه القراءة؟', confirmLabel: 'حذف', confirmClass: 'bg-rose-600 hover:bg-rose-700',
-      onConfirm: () => { const m = activeMeter(); m.readings = m.readings.filter(r => r.id !== id); saveAppData(); renderApp(); }
-    });
+    openModal({ title: 'حذف القراءة', bodyHtml: 'هل تريد حذف هذه القراءة؟', confirmLabel: 'حذف', confirmClass: 'bg-rose-600 hover:bg-rose-700', onConfirm: () => { const m = activeMeter(); m.readings = m.readings.filter(r => r.id !== id); renderApp(); syncToCloud(); } });
   });
 
   document.getElementById('clearReadingsBtn').addEventListener('click', () => {
-    openModal({
-      title: 'مسح سجل الشهر', bodyHtml: 'سيتم مسح قراءات الشهر الحالي لهذا الاشتراك.', confirmLabel: 'مسح', confirmClass: 'bg-rose-600 hover:bg-rose-700',
-      onConfirm: () => { activeMeter().readings = []; saveAppData(); renderApp(); }
-    });
+    openModal({ title: 'مسح سجل الشهر', bodyHtml: 'سيتم مسح قراءات الشهر الحالي لهذا الاشتراك.', confirmLabel: 'مسح', confirmClass: 'bg-rose-600 hover:bg-rose-700', onConfirm: () => { activeMeter().readings = []; renderApp(); syncToCloud(); } });
   });
 
   document.getElementById('quickEditStartBtn').addEventListener('click', () => {
     const m = activeMeter();
-    openModal({
-      title: 'تعديل العداد السابق الثابت',
-      bodyHtml: `<input id="mStart" type="number" step="0.1" value="${m.settings.startMeter}" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-lg font-extrabold num" />`,
-      onConfirm: () => { const v = parseFloat(document.getElementById('mStart').value); if (Number.isFinite(v)) { m.settings.startMeter = v; saveAppData(); renderApp(); } }
-    });
+    openModal({ title: 'تعديل العداد السابق الثابت', bodyHtml: `<input id="mStart" type="number" step="0.1" value="${m.settings.startMeter}" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-lg font-extrabold num" />`, onConfirm: () => { const v = parseFloat(document.getElementById('mStart').value); if (Number.isFinite(v)) { m.settings.startMeter = v; renderApp(); syncToCloud(); } } });
   });
 
   document.getElementById('editBudgetBtn').addEventListener('click', () => {
     const m = activeMeter();
-    openModal({
-      title: 'تحديد سقف الميزانية الشهرية ($)',
-      bodyHtml: `<input id="mBudget" type="number" step="1" min="0" value="${m.settings.budgetUsd || 100}" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-lg font-extrabold num" />`,
-      onConfirm: () => { m.settings.budgetUsd = parseFloat(document.getElementById('mBudget').value) || 0; saveAppData(); renderApp(); }
-    });
+    openModal({ title: 'تحديد سقف الميزانية الشهرية ($)', bodyHtml: `<input id="mBudget" type="number" step="1" min="0" value="${m.settings.budgetUsd || 100}" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-lg font-extrabold num" />`, onConfirm: () => { m.settings.budgetUsd = parseFloat(document.getElementById('mBudget').value) || 0; renderApp(); syncToCloud(); } });
   });
 
   document.getElementById('settingsForm').addEventListener('submit', (e) => {
@@ -550,28 +559,28 @@
     m.settings.fixedFee = parseFloat(document.getElementById('setFee').value) || 0;
     m.settings.budgetUsd = parseFloat(document.getElementById('setBudget').value) || 0;
     m.settings.exchangeRate = parseFloat(document.getElementById('setLbp').value) || 89500;
-    saveAppData(); renderApp(); showToast('تم حفظ التعديلات', 'success');
+    renderApp(); syncToCloud(); showToast('تم حفظ التعديلات', 'success');
   });
 
   document.getElementById('newMonthBtn').addEventListener('click', () => {
     const m = activeMeter(), sum = compute(m);
     openModal({
-      title: 'إقفال الشهر وبدء شهر جديد',
-      bodyHtml: `<p class="mb-2">العداد السابق للشهر الجديد: <b class="num">${fmtNum(sum.latestMeter)}</b></p><input id="mMonth" type="text" value="الشهر القادم" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold" />`,
+      title: 'إقفال الشهر وبدء شهر جديد', bodyHtml: `<p class="mb-2">العداد السابق للشهر الجديد: <b class="num">${fmtNum(sum.latestMeter)}</b></p><input id="mMonth" type="text" value="الشهر القادم" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold" />`,
       onConfirm: () => {
         if (sum.rows.length) m.archive.unshift({ monthLabel: m.settings.monthLabel, startMeter: m.settings.startMeter, endMeter: sum.latestMeter, totalKwh: sum.totalKwh, totalUsd: sum.totalUsd });
-        m.settings.startMeter = sum.latestMeter;
-        m.settings.monthLabel = document.getElementById('mMonth').value.trim() || 'شهر جديد';
-        m.readings = [];
-        saveAppData(); renderApp(); showToast('تم بدء شهر جديد', 'success');
+        m.settings.startMeter = sum.latestMeter; m.settings.monthLabel = document.getElementById('mMonth').value.trim() || 'شهر جديد'; m.readings = [];
+        renderApp(); syncToCloud(); showToast('تم بدء شهر جديد', 'success');
       }
     });
   });
 
   document.getElementById('shareFamilyBtn').addEventListener('click', () => {
-    const m = activeMeter();
-    const compact = { settings: m.settings, readings: m.readings.slice(-15) };
-    copyText(window.location.origin + window.location.pathname + '?share=' + encodeB64(JSON.stringify(compact)), 'تم نسخ رابط العيلة — ابعته على واتساب!');
+    if (authSession && authSession.shareId) {
+      copyText(`${window.location.origin}${window.location.pathname}?live=${authSession.shareId}`, 'تم نسخ رابط العيلة الحيّ — يتحدث تلقائياً عندهم!');
+    } else {
+      const m = activeMeter(), compact = { settings: m.settings, readings: m.readings.slice(-15) };
+      copyText(`${window.location.origin}${window.location.pathname}?share=${encodeB64(JSON.stringify(compact))}`, 'تم نسخ رابط العيلة — ابعته على واتساب!');
+    }
   });
 
   document.getElementById('copySummaryBtn').addEventListener('click', () => {
@@ -581,25 +590,15 @@
 
   document.getElementById('exportJsonBtn').addEventListener('click', () => {
     const blob = new Blob([JSON.stringify(appData, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url; a.download = `kahraba-backup-${todayISO()}.json`;
+    const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `kahraba-backup-${todayISO()}.json`;
     document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
     showToast('تم تنزيل النسخة الاحتياطية', 'success');
   });
 
   document.getElementById('importJsonInput').addEventListener('change', (e) => {
-    const f = e.target.files && e.target.files[0];
-    if (!f) return;
+    const f = e.target.files && e.target.files[0]; if (!f) return;
     const r = new FileReader();
-    r.onload = () => {
-      try {
-        const p = JSON.parse(r.result);
-        if (!p || !Array.isArray(p.meters)) throw new Error();
-        appData = p; saveAppData(); renderApp();
-        showToast('تمت استعادة البيانات بنجاح', 'success');
-      } catch (err) { showToast('ملف النسخة الاحتياطية غير صالح', 'error'); }
-      e.target.value = '';
-    };
+    r.onload = () => { try { const p = JSON.parse(r.result); if (!p || !Array.isArray(p.meters)) throw new Error(); appData = p; renderApp(); syncToCloud(); showToast('تمت استعادة البيانات', 'success'); } catch (err) { showToast('ملف غير صالح', 'error'); } e.target.value = ''; };
     r.readAsText(f);
   });
 
@@ -607,12 +606,16 @@
   document.getElementById('modalCancelBtn').addEventListener('click', closeModal);
   document.getElementById('modalConfirmBtn').addEventListener('click', () => { const cb = modalCb; closeModal(); if (cb) cb(); });
 
+  // Boot
+  authSession = loadAuth();
   appData = loadAppData();
-  if (appData && appData.meters.length) {
-    document.getElementById('mainApp').classList.remove('hidden');
-    renderApp();
+  if (!authSession) {
+    showScreen('auth');
+  } else if (appData && appData.meters.length) {
+    showScreen('mainApp'); renderApp();
+    if (authSession.token) pullFromCloud();
   } else {
-    document.getElementById('setupView').classList.remove('hidden');
-    if (window.lucide) window.lucide.createIcons();
+    showScreen('setup');
+    if (authSession.token) pullFromCloud();
   }
 })();
