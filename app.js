@@ -482,7 +482,7 @@
     try {
       const data = await scanPhotoWithAI(file, 'meter');
       const mNum = data ? parseFloat(data.meter) : NaN; if (Number.isFinite(mNum)) { openEntryModal(mNum); showToast(`تم قراءة العداد: ${mNum}`, 'success'); }
-      else if (data) { openEntryModal(); showToast('الرقم غير واضح بالصورة', 'error'); }
+      else if (data && data.error) { showToast(String(data.error), 'error'); } else if (data) { openEntryModal(); showToast('الرقم غير واضح بالصورة', 'error'); }
     } catch (err) { openEntryModal(); showToast('تعذّرت قراءة الصورة', 'error'); }
     lbl.textContent = 'صوّر العداد'; e.target.value = '';
   });
