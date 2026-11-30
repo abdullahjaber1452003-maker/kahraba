@@ -1,0 +1,19 @@
+{
+  "name": "عداد الاشتراك — متابع الكهرباء اليومي",
+  "short_name": "عداد الاشتراك",
+  "description": "راقب عداد اشتراك الكهرباء يومياً بلبنان واعرف قديش صار عليك بالدولار والليرة قبل آخر الشهر.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f1f5f9",
+  "theme_color": "#0b3b75",
+  "dir": "rtl",
+  "lang": "ar",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

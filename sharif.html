@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>اشتراك كهرباء الشريف 10A</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Cairo', system-ui, sans-serif; background: #f1f5f9; color: #0f172a; }
+    .num { font-family: 'Inter', 'Cairo', sans-serif; direction: ltr; unicode-bidi: embed; }
+    .receipt-gradient { background: linear-gradient(135deg, #0b3b75 0%, #1456a8 55%, #0ea5e9 100%); }
+    .tab-active { background: #0f4c9a; color: #fff; box-shadow: 0 2px 8px rgba(15,76,154,0.25); }
+    .tab-inactive { background: transparent; color: #475569; }
+    .tab-inactive:hover { background: #e2e8f0; color: #0f172a; }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    input[type="number"] { -moz-appearance: textfield; }
+  </style>
+</head>
+<body class="min-h-screen pb-14">
+
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden items-center gap-2 px-4 py-3 rounded-xl shadow-lg text-sm font-semibold text-white bg-slate-900 max-w-[92vw]">
+    <span id="toastIcon"></span>
+    <span id="toastText"></span>
+  </div>
+
+  <div id="modalBackdrop" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-5 border border-slate-200">
+      <div class="flex items-center justify-between mb-3">
+        <h3 id="modalTitle" class="text-lg font-bold text-slate-900">تأكيد</h3>
+        <button id="modalCloseBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="modalBody" class="text-sm text-slate-600 mb-5 leading-relaxed"></div>
+      <div class="flex items-center justify-end gap-2">
+        <button id="modalCancelBtn" type="button" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200">إلغاء</button>
+        <button id="modalConfirmBtn" type="button" class="px-4 py-2 rounded-xl text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800">تأكيد</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- DAD VIEW (LARGE READ-ONLY) -->
+  <div id="dadView" class="hidden max-w-xl mx-auto px-4 pt-6 space-y-5">
+    <div class="receipt-gradient text-white rounded-3xl p-6 shadow-lg text-center space-y-4">
+      <div class="flex items-center justify-between text-xs text-sky-100">
+        <span id="dadMonthLabel" class="font-bold">تشرين الثاني 2026</span>
+        <span id="dadSyncBadge" class="bg-white/15 px-2.5 py-1 rounded-full font-semibold">جاري التحديث...</span>
+      </div>
+      <div>
+        <p class="text-lg font-bold text-sky-100">المجموع عليك حتى اليوم</p>
+        <div id="dadTotalUsd" class="text-5xl sm:text-6xl font-extrabold text-amber-300 num mt-2">$6.00</div>
+        <div id="dadTotalLbp" class="text-xl font-bold text-white/95 num mt-1.5">537,000 ل.ل</div>
+      </div>
+      <div class="grid grid-cols-3 gap-2.5 pt-2">
+        <div class="bg-white/15 rounded-2xl p-3">
+          <div class="text-xs text-sky-100">العداد السابق</div>
+          <div id="dadStartMeter" class="text-xl font-extrabold num mt-0.5">1356</div>
+        </div>
+        <div class="bg-white/15 rounded-2xl p-3">
+          <div class="text-xs text-sky-100">آخر قراءة</div>
+          <div id="dadLatestMeter" class="text-xl font-extrabold num mt-0.5">1356</div>
+        </div>
+        <div class="bg-white/15 rounded-2xl p-3">
+          <div class="text-xs text-sky-100">الاستهلاك</div>
+          <div id="dadTotalKwh" class="text-xl font-extrabold text-amber-300 num mt-0.5">0 ك.و</div>
+        </div>
+      </div>
+      <button id="dadRefreshBtn" type="button" class="w-full py-3.5 rounded-2xl bg-white text-blue-900 font-extrabold text-base shadow-sm active:scale-[0.99] transition">
+        تحديث الأرقام الآن
+      </button>
+    </div>
+
+    <div class="bg-white rounded-2xl shadow-xs border border-slate-200 p-4">
+      <h2 class="text-base font-extrabold text-slate-900 mb-3">آخر القراءات اليومية</h2>
+      <div id="dadReadingsList" class="divide-y divide-slate-100 text-sm"></div>
+    </div>
+  </div>
+
+  <!-- FULL ADMIN VIEW -->
+  <div id="adminView">
+    <header class="receipt-gradient text-white shadow-md">
+      <div class="max-w-5xl mx-auto px-4 pt-5 pb-6">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+          <div class="flex items-center gap-3">
+            <div class="w-11 h-11 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+              <i data-lucide="zap" class="w-6 h-6 text-amber-300"></i>
+            </div>
+            <div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <h1 id="headerProvider" class="text-lg sm:text-xl font-extrabold">اشتراك كهرباء الشريف</h1>
+                <span id="headerAmp" class="text-xs font-bold bg-amber-400 text-slate-950 px-2 py-0.5 rounded-full num">10A</span>
+                <span id="syncStatusBadge" class="text-[11px] font-bold bg-white/15 border border-white/20 px-2.5 py-0.5 rounded-full">جاري الاتصال...</span>
+              </div>
+              <p class="text-xs sm:text-sm text-sky-100 mt-0.5">
+                <span id="headerSubscriber">عبد الله مصطفى جابر</span>
+                <span class="mx-1.5 opacity-60">•</span>
+                <span id="headerMonthLabel">تشرين الثاني 2026</span>
+              </p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <button id="copyDadLinkBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-400 hover:bg-emerald-300 text-slate-950 transition shadow-sm">
+              <i data-lucide="share-2" class="w-4 h-4"></i>
+              <span>رابط الوالد</span>
+            </button>
+            <button id="syncNowBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white/15 hover:bg-white/25 border border-white/20 transition">
+              <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+              <span>تحديث</span>
+            </button>
+            <button id="copyWhatsappBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white/15 hover:bg-white/25 border border-white/20 transition">
+              <i data-lucide="copy" class="w-4 h-4"></i>
+              <span>نسخ ملخص</span>
+            </button>
+            <button id="newMonthBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold bg-amber-400 hover:bg-amber-300 text-slate-950 transition shadow-sm">
+              <i data-lucide="calendar-plus" class="w-4 h-4"></i>
+              <span>شهر جديد</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="bg-white/12 border border-white/20 rounded-2xl p-3.5">
+            <div class="flex items-center justify-between text-sky-100 text-xs font-semibold mb-1">
+              <span>العداد السابق (ثابت)</span>
+              <button id="quickEditStartBtn" type="button" class="text-amber-200 hover:text-white underline text-[11px]">تعديل</button>
+            </div>
+            <div class="flex items-baseline gap-1.5">
+              <span id="kpiStartMeter" class="text-2xl sm:text-3xl font-extrabold num">1356</span>
+              <span class="text-xs text-sky-100">ك.واط</span>
+            </div>
+            <p class="text-[11px] text-sky-100/80 mt-1">قراءة بداية الشهر</p>
+          </div>
+
+          <div class="bg-white/12 border border-white/20 rounded-2xl p-3.5">
+            <div class="flex items-center justify-between text-sky-100 text-xs font-semibold mb-1">
+              <span>آخر قراءة مسجلة</span>
+              <i data-lucide="gauge" class="w-4 h-4 text-sky-200"></i>
+            </div>
+            <div class="flex items-baseline gap-1.5">
+              <span id="kpiLatestMeter" class="text-2xl sm:text-3xl font-extrabold num">1356</span>
+              <span class="text-xs text-sky-100">ك.واط</span>
+            </div>
+            <p id="kpiLatestDate" class="text-[11px] text-sky-100/80 mt-1">لم تُسجّل قراءة بعد</p>
+          </div>
+
+          <div class="bg-white/12 border border-white/20 rounded-2xl p-3.5">
+            <div class="flex items-center justify-between text-sky-100 text-xs font-semibold mb-1">
+              <span>الاستهلاك حتى اليوم</span>
+              <i data-lucide="activity" class="w-4 h-4 text-amber-300"></i>
+            </div>
+            <div class="flex items-baseline gap-1.5">
+              <span id="kpiTotalKwh" class="text-2xl sm:text-3xl font-extrabold text-amber-300 num">0</span>
+              <span class="text-xs text-sky-100">ك.واط</span>
+            </div>
+            <p id="kpiKwhCost" class="text-[11px] text-sky-100/90 mt-1">قيمة الصرف: <span class="num font-semibold">$0.00</span></p>
+          </div>
+
+          <div class="bg-white text-slate-900 rounded-2xl p-3.5 shadow-md">
+            <div class="flex items-center justify-between text-slate-500 text-xs font-bold mb-1">
+              <span>المجموع عليك حتى الآن</span>
+              <i data-lucide="receipt" class="w-4 h-4 text-blue-700"></i>
+            </div>
+            <div class="flex items-baseline gap-1">
+              <span id="kpiTotalUsd" class="text-2xl sm:text-3xl font-extrabold text-blue-800 num">$6.00</span>
+            </div>
+            <p id="kpiTotalLbp" class="text-[11px] font-semibold text-slate-500 mt-1 num">537,000 ل.ل</p>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="max-w-5xl mx-auto px-4 mt-5 space-y-5">
+      <nav class="bg-white p-1.5 rounded-2xl shadow-xs border border-slate-200 flex items-center gap-1.5 overflow-x-auto">
+        <button type="button" data-tab="daily" class="tab-btn tab-active flex-1 min-w-[110px] py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition">
+          <i data-lucide="plus-circle" class="w-4 h-4"></i>
+          <span>التسجيل اليومي</span>
+        </button>
+        <button type="button" data-tab="settings" class="tab-btn tab-inactive flex-1 min-w-[110px] py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition">
+          <i data-lucide="sliders" class="w-4 h-4"></i>
+          <span>إعدادات الوصل</span>
+        </button>
+        <button type="button" data-tab="archive" class="tab-btn tab-inactive flex-1 min-w-[110px] py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition">
+          <i data-lucide="archive" class="w-4 h-4"></i>
+          <span>الأرشيف</span>
+        </button>
+      </nav>
+
+      <!-- TAB 1 -->
+      <section id="tab-daily" class="space-y-5">
+        <div class="bg-white rounded-2xl shadow-xs border border-slate-200 p-4 sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 class="text-base sm:text-lg font-extrabold text-slate-900">تسجيل قراءة العداد اليوم</h2>
+              <p class="text-xs text-slate-500 mt-0.5">أدخل رقم العداد الجديد ليُحفظ تلقائياً في Google Sheet ويُحسب فرق اليوم والمجموع</p>
+            </div>
+            <div class="text-xs bg-blue-50 text-blue-800 border border-blue-100 px-3 py-1.5 rounded-xl font-semibold">
+              سعر الكيلو: <span id="badgeRate" class="num font-bold">$0.65</span> | رسم ثابت: <span id="badgeFee" class="num font-bold">$6.00</span>
+            </div>
+          </div>
+
+          <form id="readingForm" class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+            <div class="sm:col-span-4">
+              <label for="readingInput" class="block text-xs font-bold text-slate-700 mb-1.5">قراءة العداد الحالية (ك.واط)</label>
+              <input id="readingInput" type="number" step="0.1" inputmode="decimal" placeholder="مثلاً: 1362" required
+                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-blue-600 outline-none text-lg font-bold num text-slate-900 bg-slate-50 focus:bg-white" />
+            </div>
+            <div class="sm:col-span-3">
+              <label for="dateInput" class="block text-xs font-bold text-slate-700 mb-1.5">التاريخ</label>
+              <input id="dateInput" type="date" required
+                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-blue-600 outline-none text-sm font-semibold num bg-slate-50 focus:bg-white" />
+            </div>
+            <div class="sm:col-span-3">
+              <label for="noteInput" class="block text-xs font-bold text-slate-700 mb-1.5">ملاحظة (اختياري)</label>
+              <input id="noteInput" type="text" maxlength="50" placeholder="مثلاً: غسالة / سخان"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-blue-600 outline-none text-sm bg-slate-50 focus:bg-white" />
+            </div>
+            <div class="sm:col-span-2">
+              <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-sm shadow-sm transition inline-flex items-center justify-center gap-1.5">
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                <span>حفظ</span>
+              </button>
+            </div>
+          </form>
+
+          <div id="livePreview" class="hidden mt-3.5 p-3 rounded-xl border text-xs sm:text-sm"></div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-5 bg-white rounded-2xl shadow-xs border border-slate-200 p-4 sm:p-5 flex flex-col justify-between">
+            <div>
+              <h3 class="text-sm sm:text-base font-extrabold text-slate-900 mb-3">تفصيل الحساب الحالي</h3>
+              <div class="space-y-2.5 text-sm">
+                <div class="flex items-center justify-between py-1.5 border-b border-slate-100">
+                  <span class="text-slate-600">العداد الحالي − السابق</span>
+                  <span id="calcFormulaKwh" class="font-bold text-slate-900 num">1356 − 1356 = 0</span>
+                </div>
+                <div class="flex items-center justify-between py-1.5 border-b border-slate-100">
+                  <span class="text-slate-600">كلفة الاستهلاك (<span id="calcRateText" class="num">$0.65</span>)</span>
+                  <span id="calcConsumptionUsd" class="font-bold text-slate-900 num">$0.00</span>
+                </div>
+                <div class="flex items-center justify-between py-1.5 border-b border-slate-100">
+                  <span class="text-slate-600">رسم الاشتراك الثابت</span>
+                  <span id="calcFixedFee" class="font-bold text-slate-900 num">$6.00</span>
+                </div>
+                <div id="calcPrevBalanceRow" class="hidden items-center justify-between py-1.5 border-b border-slate-100">
+                  <span class="text-slate-600">حساب سابق</span>
+                  <span id="calcPrevBalance" class="font-bold text-slate-900 num">$0.00</span>
+                </div>
+                <div class="flex items-center justify-between pt-2">
+                  <span class="font-extrabold text-slate-900">الإجمالي المستحق الآن</span>
+                  <span id="calcGrandTotal" class="text-lg font-extrabold text-blue-800 num">$6.00</span>
+                </div>
+              </div>
+            </div>
+            <div class="mt-4 pt-3.5 border-t border-slate-200 grid grid-cols-2 gap-2.5">
+              <div class="bg-slate-50 rounded-xl p-3 border border-slate-100">
+                <p class="text-[11px] font-semibold text-slate-500">المعدل اليومي</p>
+                <p id="statDailyAvgKwh" class="text-base font-extrabold text-slate-900 num mt-0.5">0.0 ك.واط</p>
+                <p id="statDailyAvgUsd" class="text-[11px] font-semibold text-blue-700 num">$0.00 / يوم</p>
+              </div>
+              <div class="bg-amber-50/70 rounded-xl p-3 border border-amber-200/70">
+                <p class="text-[11px] font-semibold text-amber-900">توقع 30 يوم</p>
+                <p id="statForecastUsd" class="text-base font-extrabold text-amber-950 num mt-0.5">$6.00</p>
+                <p id="statForecastKwh" class="text-[11px] font-semibold text-amber-800 num">~0 ك.واط</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="lg:col-span-7 bg-white rounded-2xl shadow-xs border border-slate-200 p-4 sm:p-5">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <h3 class="text-sm sm:text-base font-extrabold text-slate-900">الاستهلاك اليومي (ك.واط)</h3>
+              <span id="chartDayCount" class="text-xs font-semibold text-slate-500">0 أيام</span>
+            </div>
+            <div class="relative h-60 w-full">
+              <canvas id="consumptionChart"></canvas>
+              <div id="chartEmptyState" class="absolute inset-0 flex flex-col items-center justify-center text-center bg-slate-50/80 rounded-xl border border-dashed border-slate-200 p-4">
+                <p class="text-xs sm:text-sm font-bold text-slate-600">أضف أول قراءة ليظهر الرسم البياني</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden">
+          <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-base font-extrabold text-slate-900">سجل القراءات اليومية</h3>
+              <p class="text-xs text-slate-500 mt-0.5">فرق اليوم عن القراءة السابقة + التراكمي من بداية الشهر (<span id="tableStartRef" class="num font-bold">1356</span>)</p>
+            </div>
+            <button id="clearReadingsBtn" type="button" class="hidden text-xs font-bold text-rose-600 hover:bg-rose-50 px-3 py-1.5 rounded-lg">مسح السجل</button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-right text-xs sm:text-sm">
+              <thead class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                <tr>
+                  <th class="py-3 px-3 sm:px-4">التاريخ</th>
+                  <th class="py-3 px-3 sm:px-4">قراءة العداد</th>
+                  <th class="py-3 px-3 sm:px-4">استهلاك اليوم</th>
+                  <th class="py-3 px-3 sm:px-4">كلفة اليوم</th>
+                  <th class="py-3 px-3 sm:px-4">التراكمي</th>
+                  <th class="py-3 px-3 sm:px-4">المجموع حتى اليوم</th>
+                  <th class="py-3 px-3 sm:px-4 text-center">حذف</th>
+                </tr>
+              </thead>
+              <tbody id="readingsTableBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+          <div id="tableEmptyState" class="p-8 text-center">
+            <p class="text-sm font-bold text-slate-600">لا توجد قراءات مسجلة لهذا الشهر بعد</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2 -->
+      <section id="tab-settings" class="hidden space-y-5">
+        <div class="bg-white rounded-2xl shadow-xs border border-slate-200 p-5">
+          <h2 class="text-base sm:text-lg font-extrabold text-slate-900 mb-4">إعدادات الاشتراك والوصل</h2>
+          <form id="settingsForm" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label for="setProvider" class="block text-xs font-bold text-slate-700 mb-1.5">اسم الاشتراك</label>
+              <input id="setProvider" type="text" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold" />
+            </div>
+            <div>
+              <label for="setSubscriber" class="block text-xs font-bold text-slate-700 mb-1.5">اسم المشترك</label>
+              <input id="setSubscriber" type="text" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold" />
+            </div>
+            <div>
+              <label for="setMonthLabel" class="block text-xs font-bold text-slate-700 mb-1.5">الشهر الحالي</label>
+              <input id="setMonthLabel" type="text" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold" />
+            </div>
+            <div>
+              <label for="setAmp" class="block text-xs font-bold text-slate-700 mb-1.5">الأمبيراج</label>
+              <input id="setAmp" type="text" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold num" />
+            </div>
+            <div>
+              <label for="setStartMeter" class="block text-xs font-bold text-slate-700 mb-1.5">العداد السابق (ثابت لبداية الشهر)</label>
+              <input id="setStartMeter" type="number" step="0.1" required class="w-full px-3.5 py-2.5 rounded-xl border border-blue-300 bg-blue-50/40 text-base font-extrabold num" />
+            </div>
+            <div>
+              <label for="setKwhPrice" class="block text-xs font-bold text-slate-700 mb-1.5">سعر الكيلوواط ($)</label>
+              <input id="setKwhPrice" type="number" step="0.001" min="0" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-base font-bold num" />
+            </div>
+            <div>
+              <label for="setFixedFee" class="block text-xs font-bold text-slate-700 mb-1.5">رسم الاشتراك الشهري ($)</label>
+              <input id="setFixedFee" type="number" step="0.01" min="0" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-base font-bold num" />
+            </div>
+            <div>
+              <label for="setPrevBalance" class="block text-xs font-bold text-slate-700 mb-1.5">حساب سابق ($)</label>
+              <input id="setPrevBalance" type="number" step="0.01" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-base font-bold num" />
+            </div>
+            <div>
+              <label for="setExchangeRate" class="block text-xs font-bold text-slate-700 mb-1.5">سعر الصرف (ل.ل / $)</label>
+              <input id="setExchangeRate" type="number" step="100" min="1" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-base font-bold num" />
+            </div>
+            <div class="sm:col-span-2 pt-2 border-t border-slate-100">
+              <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-bold shadow-sm">
+                حفظ الإعدادات ومزامنتها
+              </button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- TAB 3 -->
+      <section id="tab-archive" class="hidden space-y-4">
+        <div class="bg-white rounded-2xl shadow-xs border border-slate-200 p-5">
+          <h2 class="text-base sm:text-lg font-extrabold text-slate-900 mb-4">أرشيف الأشهر السابقة</h2>
+          <div id="archiveList" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const CLOUD_API_URL = 'https://script.google.com/macros/s/AKfycbw0GQ5-WiXAZxbzKAijf_SMyEAZeg8pj46Rj1NI1-EydI09xQRSjFM3cev38zce4GkJ/exec'.trim();
+      // غيّرها إلى true فقط إذا عملت ملفاً منفصلاً يفتح دائماً على شاشة الوالد
+      const DAD_VIEW_ONLY = false;
+
+      const STORAGE_KEY = 'sharif_generator_cloud_v2';
+      const isDadMode = DAD_VIEW_ONLY || new URLSearchParams(window.location.search).get('view') === 'dad';
+
+      const DEFAULT_STATE = {
+        settings: {
+          provider: 'اشتراك كهرباء الشريف',
+          subscriber: 'عبد الله مصطفى جابر',
+          monthLabel: 'تشرين الثاني 2026',
+          amp: '10A',
+          startMeter: 1356,
+          kwhPrice: 0.65,
+          fixedFee: 6.00,
+          prevBalance: 0.00,
+          exchangeRate: 89500
+        },
+        readings: [],
+        archive: [
+          {
+            id: 'oct-2026',
+            receiptNo: '8561',
+            monthLabel: 'تشرين الأول 2026',
+            startMeter: 1192,
+            endMeter: 1356,
+            totalKwh: 164,
+            kwhPrice: 0.65,
+            fixedFee: 6.00,
+            prevBalance: 0.37,
+            billUsd: 112.60,
+            finalBalanceUsd: 112.97,
+            note: 'مرجع الوصل الأصلي'
+          }
+        ]
+      };
+
+      let state = loadLocal();
+      let chartInstance = null;
+      let modalConfirmCallback = null;
+
+      function setSyncBadge(text) {
+        const b1 = document.getElementById('syncStatusBadge');
+        const b2 = document.getElementById('dadSyncBadge');
+        if (b1) b1.textContent = text;
+        if (b2) b2.textContent = text;
+      }
+
+      function loadLocal() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return JSON.parse(JSON.stringify(DEFAULT_STATE));
+          const parsed = JSON.parse(raw);
+          return {
+            settings: { ...DEFAULT_STATE.settings, ...(parsed.settings || {}) },
+            readings: Array.isArray(parsed.readings) ? parsed.readings : [],
+            archive: Array.isArray(parsed.archive) && parsed.archive.length ? parsed.archive : DEFAULT_STATE.archive
+          };
+        } catch (e) {
+          return JSON.parse(JSON.stringify(DEFAULT_STATE));
+        }
+      }
+
+      function saveLocal() {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+      }
+
+      async function syncFromCloud(showMsg = false) {
+        setSyncBadge('جاري التحديث...');
+        try {
+          const url = CLOUD_API_URL + '?_t=' + Date.now();
+          const res = await fetch(url, { method: 'GET', redirect: 'follow' });
+          const data = await res.json();
+          if (data && data.empty) {
+            await syncToCloud();
+          } else if (data && data.settings) {
+            state = {
+              settings: { ...DEFAULT_STATE.settings, ...data.settings },
+              readings: Array.isArray(data.readings) ? data.readings : [],
+              archive: Array.isArray(data.archive) && data.archive.length ? data.archive : DEFAULT_STATE.archive
+            };
+            saveLocal();
+            renderAll();
+          }
+          setSyncBadge('محفوظ بالسحابة ✓');
+          if (showMsg) showToast('تم تحديث الأرقام من Google Sheet', 'success');
+        } catch (e) {
+          setSyncBadge('تعذّر الاتصال');
+          if (showMsg) showToast('تعذّر التحديث، تأكد من الإنترنت', 'error');
+        }
+      }
+
+      async function syncToCloud() {
+        saveLocal();
+        setSyncBadge('جاري الحفظ...');
+        const payload = JSON.stringify(state);
+        try {
+          const res = await fetch(CLOUD_API_URL, {
+            method: 'POST',
+            redirect: 'follow',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: payload
+          });
+          const data = await res.json();
+          if (data && data.ok) {
+            setSyncBadge('محفوظ بالسحابة ✓');
+            return;
+          }
+          throw new Error('Not ok');
+        } catch (e) {
+          try {
+            await fetch(CLOUD_API_URL, {
+              method: 'POST',
+              mode: 'no-cors',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: payload
+            });
+            setSyncBadge('محفوظ بالسحابة ✓');
+          } catch (err) {
+            setSyncBadge('تعذّر الحفظ السحابي');
+            showToast('تعذّر الحفظ في Google Sheet، تأكد من الإنترنت', 'error');
+          }
+        }
+      }
+
+      function fmtNum(v, d = 1) {
+        const n = Number(v);
+        if (!Number.isFinite(n)) return '0';
+        return Number.isInteger(n) ? String(n) : n.toFixed(d);
+      }
+      function fmtUsd(v) {
+        const n = Number(v);
+        return '$' + (Number.isFinite(n) ? n.toFixed(2) : '0.00');
+      }
+      function fmtLbp(usd) {
+        const n = Number(usd) * Number(state.settings.exchangeRate || 89500);
+        return (Number.isFinite(n) ? Math.round(n).toLocaleString('en-US') : '0') + ' ل.ل';
+      }
+      function todayISO() {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      }
+      function fmtDate(iso) {
+        if (!iso) return '—';
+        const p = iso.split('-');
+        return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : iso;
+      }
+      function esc(str) {
+        return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+
+      function copyText(txt, successMsg) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(() => showToast(successMsg, 'success'), () => fallbackCopy(txt, successMsg));
+        } else {
+          fallbackCopy(txt, successMsg);
+        }
+      }
+      function fallbackCopy(txt, successMsg) {
+        const ta = document.createElement('textarea');
+        ta.value = txt;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); showToast(successMsg, 'success'); } catch (e) {}
+        document.body.removeChild(ta);
+      }
+
+      function computeSummary() {
+        const s = state.settings;
+        const sorted = [...state.readings].sort((a, b) => a.date !== b.date ? a.date.localeCompare(b.date) : a.meter - b.meter);
+        const rows = [];
+        let prev = Number(s.startMeter) || 0;
+        for (const item of sorted) {
+          const dailyKwh = Math.max(0, Number((item.meter - prev).toFixed(2)));
+          const dailyUsd = dailyKwh * (Number(s.kwhPrice) || 0);
+          const cumKwh = Math.max(0, Number((item.meter - (Number(s.startMeter) || 0)).toFixed(2)));
+          const cumBillUsd = cumKwh * (Number(s.kwhPrice) || 0) + (Number(s.fixedFee) || 0) + (Number(s.prevBalance) || 0);
+          rows.push({ ...item, dailyKwh, dailyUsd, cumKwh, cumBillUsd });
+          prev = item.meter;
+        }
+        const latestRow = rows.length ? rows[rows.length - 1] : null;
+        const latestMeter = latestRow ? latestRow.meter : (Number(s.startMeter) || 0);
+        const totalKwh = Math.max(0, Number((latestMeter - (Number(s.startMeter) || 0)).toFixed(2)));
+        const consumptionUsd = totalKwh * (Number(s.kwhPrice) || 0);
+        const totalUsd = consumptionUsd + (Number(s.fixedFee) || 0) + (Number(s.prevBalance) || 0);
+        const daysLogged = rows.length;
+        const avgDailyKwh = daysLogged > 0 ? totalKwh / daysLogged : 0;
+        const avgDailyUsd = avgDailyKwh * (Number(s.kwhPrice) || 0);
+        const forecastKwh = avgDailyKwh * 30;
+        const forecastUsd = forecastKwh * (Number(s.kwhPrice) || 0) + (Number(s.fixedFee) || 0) + (Number(s.prevBalance) || 0);
+        return { rows, latestRow, latestMeter, totalKwh, consumptionUsd, totalUsd, daysLogged, avgDailyKwh, avgDailyUsd, forecastKwh, forecastUsd };
+      }
+
+      function showToast(msg, type = 'info') {
+        const t = document.getElementById('toast');
+        document.getElementById('toastText').textContent = msg;
+        document.getElementById('toastIcon').textContent = type === 'error' ? '⚠️' : type === 'success' ? '✓' : 'ℹ️';
+        t.className = 'fixed bottom-5 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-4 py-3 rounded-xl shadow-lg text-sm font-semibold text-white max-w-[92vw] ' +
+          (type === 'error' ? 'bg-rose-600' : type === 'success' ? 'bg-emerald-600' : 'bg-slate-900');
+        clearTimeout(window.__toastT);
+        window.__toastT = setTimeout(() => { t.classList.add('hidden'); t.classList.remove('flex'); }, 2800);
+      }
+
+      function openModal({ title, bodyHtml, confirmLabel = 'تأكيد', confirmClass = 'bg-blue-700 hover:bg-blue-800', onConfirm }) {
+        document.getElementById('modalTitle').textContent = title;
+        document.getElementById('modalBody').innerHTML = bodyHtml;
+        const btn = document.getElementById('modalConfirmBtn');
+        btn.textContent = confirmLabel;
+        btn.className = `px-4 py-2 rounded-xl text-sm font-semibold text-white ${confirmClass}`;
+        modalConfirmCallback = onConfirm;
+        document.getElementById('modalBackdrop').classList.remove('hidden');
+        document.getElementById('modalBackdrop').classList.add('flex');
+      }
+      function closeModal() {
+        document.getElementById('modalBackdrop').classList.add('hidden');
+        document.getElementById('modalBackdrop').classList.remove('flex');
+        modalConfirmCallback = null;
+      }
+
+      function renderAll() {
+        const s = state.settings;
+        const sum = computeSummary();
+
+        document.getElementById('dadMonthLabel').textContent = `${s.provider} • ${s.monthLabel}`;
+        document.getElementById('dadTotalUsd').textContent = fmtUsd(sum.totalUsd);
+        document.getElementById('dadTotalLbp').textContent = fmtLbp(sum.totalUsd);
+        document.getElementById('dadStartMeter').textContent = fmtNum(s.startMeter);
+        document.getElementById('dadLatestMeter').textContent = fmtNum(sum.latestMeter);
+        document.getElementById('dadTotalKwh').textContent = `${fmtNum(sum.totalKwh)} ك.و`;
+        const dadList = document.getElementById('dadReadingsList');
+        if (sum.rows.length === 0) {
+          dadList.innerHTML = '<p class="py-4 text-center text-slate-500">لا توجد قراءات مسجلة لهذا الشهر بعد.</p>';
+        } else {
+          dadList.innerHTML = [...sum.rows].reverse().slice(0, 10).map((r) => `
+            <div class="py-3 flex items-center justify-between gap-2">
+              <div>
+                <div class="font-bold text-slate-900 num">${fmtDate(r.date)}</div>
+                <div class="text-xs text-slate-500">عداد: <span class="num font-bold">${fmtNum(r.meter)}</span> • صرف اليوم: <span class="num font-bold">+${fmtNum(r.dailyKwh)} ك.و</span></div>
+              </div>
+              <div class="text-left">
+                <div class="font-extrabold text-blue-800 text-base num">${fmtUsd(r.cumBillUsd)}</div>
+                <div class="text-[11px] text-slate-500 num">اليوم: ${fmtUsd(r.dailyUsd)}</div>
+              </div>
+            </div>
+          `).join('');
+        }
+
+        if (isDadMode) return;
+
+        document.getElementById('headerProvider').textContent = s.provider;
+        document.getElementById('headerAmp').textContent = s.amp;
+        document.getElementById('headerSubscriber').textContent = s.subscriber;
+        document.getElementById('headerMonthLabel').textContent = s.monthLabel;
+
+        document.getElementById('kpiStartMeter').textContent = fmtNum(s.startMeter);
+        document.getElementById('kpiLatestMeter').textContent = fmtNum(sum.latestMeter);
+        document.getElementById('kpiLatestDate').textContent = sum.latestRow ? `بتاريخ ${fmtDate(sum.latestRow.date)}` : 'لم تُسجّل قراءة بعد';
+        document.getElementById('kpiTotalKwh').textContent = fmtNum(sum.totalKwh);
+        document.getElementById('kpiKwhCost').innerHTML = `قيمة الصرف: <span class="num font-semibold">${fmtUsd(sum.consumptionUsd)}</span>`;
+        document.getElementById('kpiTotalUsd').textContent = fmtUsd(sum.totalUsd);
+        document.getElementById('kpiTotalLbp').textContent = fmtLbp(sum.totalUsd);
+
+        document.getElementById('badgeRate').textContent = fmtUsd(s.kwhPrice);
+        document.getElementById('badgeFee').textContent = fmtUsd(s.fixedFee);
+        document.getElementById('tableStartRef').textContent = fmtNum(s.startMeter);
+        document.getElementById('calcFormulaKwh').textContent = `${fmtNum(sum.latestMeter)} − ${fmtNum(s.startMeter)} = ${fmtNum(sum.totalKwh)}`;
+        document.getElementById('calcRateText').textContent = fmtUsd(s.kwhPrice);
+        document.getElementById('calcConsumptionUsd').textContent = fmtUsd(sum.consumptionUsd);
+        document.getElementById('calcFixedFee').textContent = fmtUsd(s.fixedFee);
+        document.getElementById('calcGrandTotal').textContent = fmtUsd(sum.totalUsd);
+
+        const prevRow = document.getElementById('calcPrevBalanceRow');
+        if (Number(s.prevBalance) > 0) {
+          prevRow.classList.remove('hidden'); prevRow.classList.add('flex');
+          document.getElementById('calcPrevBalance').textContent = fmtUsd(s.prevBalance);
+        } else {
+          prevRow.classList.add('hidden'); prevRow.classList.remove('flex');
+        }
+
+        document.getElementById('statDailyAvgKwh').textContent = `${sum.avgDailyKwh.toFixed(1)} ك.واط`;
+        document.getElementById('statDailyAvgUsd').textContent = `${fmtUsd(sum.avgDailyUsd)} / يوم`;
+        document.getElementById('statForecastUsd').textContent = fmtUsd(sum.forecastUsd);
+        document.getElementById('statForecastKwh').textContent = `~${Math.round(sum.forecastKwh)} ك.واط`;
+        document.getElementById('chartDayCount').textContent = `${sum.daysLogged} يوم`;
+
+        const tbody = document.getElementById('readingsTableBody');
+        const emptyTable = document.getElementById('tableEmptyState');
+        const clearBtn = document.getElementById('clearReadingsBtn');
+
+        if (!sum.rows.length) {
+          tbody.innerHTML = '';
+          emptyTable.classList.remove('hidden');
+          clearBtn.classList.add('hidden');
+        } else {
+          emptyTable.classList.add('hidden');
+          clearBtn.classList.remove('hidden');
+          tbody.innerHTML = [...sum.rows].reverse().map((r) => `
+            <tr class="hover:bg-slate-50">
+              <td class="py-3 px-3 sm:px-4 whitespace-nowrap">
+                <div class="font-bold text-slate-800 num">${fmtDate(r.date)}</div>
+                ${r.note ? `<div class="text-[11px] text-slate-400">${esc(r.note)}</div>` : ''}
+              </td>
+              <td class="py-3 px-3 sm:px-4 font-extrabold num">${fmtNum(r.meter)}</td>
+              <td class="py-3 px-3 sm:px-4"><span class="px-2 py-0.5 rounded-lg text-xs font-bold bg-sky-50 text-sky-800 num">+${fmtNum(r.dailyKwh)} ك.و</span></td>
+              <td class="py-3 px-3 sm:px-4 font-bold num">${fmtUsd(r.dailyUsd)}</td>
+              <td class="py-3 px-3 sm:px-4 font-bold text-amber-700 num">${fmtNum(r.cumKwh)}</td>
+              <td class="py-3 px-3 sm:px-4 font-extrabold text-blue-800 num">${fmtUsd(r.cumBillUsd)}</td>
+              <td class="py-3 px-3 sm:px-4 text-center">
+                <button type="button" data-delete-id="${r.id}" class="delete-reading-btn p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>
+              </td>
+            </tr>
+          `).join('');
+        }
+
+        document.getElementById('setProvider').value = s.provider;
+        document.getElementById('setSubscriber').value = s.subscriber;
+        document.getElementById('setMonthLabel').value = s.monthLabel;
+        document.getElementById('setAmp').value = s.amp;
+        document.getElementById('setStartMeter').value = s.startMeter;
+        document.getElementById('setKwhPrice').value = s.kwhPrice;
+        document.getElementById('setFixedFee').value = s.fixedFee;
+        document.getElementById('setPrevBalance').value = s.prevBalance;
+        document.getElementById('setExchangeRate').value = s.exchangeRate;
+
+        document.getElementById('archiveList').innerHTML = (state.archive || []).map((item) => `
+          <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+            <div class="flex items-start justify-between">
+              <div>
+                <h4 class="font-extrabold text-slate-900">${esc(item.monthLabel)}</h4>
+                <p class="text-xs text-slate-500">${item.receiptNo ? `إيصال ${esc(item.receiptNo)} • ` : ''}${esc(item.note || '')}</p>
+              </div>
+              <span class="px-2.5 py-1 rounded-xl bg-blue-100 text-blue-900 font-extrabold text-sm num">${fmtUsd(item.finalBalanceUsd)}</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-center bg-white rounded-xl p-2 border border-slate-200/70 text-xs">
+              <div><div class="text-slate-500">السابق</div><div class="font-bold num">${fmtNum(item.startMeter)}</div></div>
+              <div><div class="text-slate-500">الحالي</div><div class="font-bold num">${fmtNum(item.endMeter)}</div></div>
+              <div><div class="text-slate-500">الاستهلاك</div><div class="font-extrabold text-amber-700 num">${fmtNum(item.totalKwh)} ك.و</div></div>
+            </div>
+          </div>
+        `).join('');
+
+        renderChart(sum.rows);
+        updateLivePreview();
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      function renderChart(rows) {
+        const emptyEl = document.getElementById('chartEmptyState');
+        const canvas = document.getElementById('consumptionChart');
+        if (!rows.length) {
+          emptyEl.classList.remove('hidden');
+          if (chartInstance) { chartInstance.destroy(); chartInstance = null; }
+          return;
+        }
+        emptyEl.classList.add('hidden');
+        if (chartInstance) chartInstance.destroy();
+        chartInstance = new Chart(canvas.getContext('2d'), {
+          type: 'bar',
+          data: {
+            labels: rows.map(r => { const p = r.date.split('-'); return p.length === 3 ? `${p[2]}/${p[1]}` : r.date; }),
+            datasets: [{ data: rows.map(r => r.dailyKwh), backgroundColor: 'rgba(20,86,168,0.85)', borderRadius: 8, maxBarThickness: 36 }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: { y: { beginAtZero: true }, x: { grid: { display: false } } }
+          }
+        });
+      }
+
+      function updateLivePreview() {
+        const raw = document.getElementById('readingInput').value;
+        const preview = document.getElementById('livePreview');
+        if (!raw) { preview.classList.add('hidden'); return; }
+        const val = parseFloat(raw);
+        if (!Number.isFinite(val)) { preview.classList.add('hidden'); return; }
+        const sum = computeSummary();
+        const s = state.settings;
+        preview.classList.remove('hidden');
+        if (val < sum.latestMeter) {
+          preview.className = 'mt-3.5 p-3 rounded-xl border text-xs sm:text-sm bg-rose-50 border-rose-200 text-rose-800 font-semibold';
+          preview.innerHTML = `الرقم أصغر من آخر قراءة (<span class="num font-bold">${fmtNum(sum.latestMeter)}</span>).`;
+          return;
+        }
+        const dayKwh = Number((val - sum.latestMeter).toFixed(2));
+        const dayUsd = dayKwh * (Number(s.kwhPrice) || 0);
+        const totKwh = Number((val - (Number(s.startMeter) || 0)).toFixed(2));
+        const totUsd = totKwh * (Number(s.kwhPrice) || 0) + (Number(s.fixedFee) || 0) + (Number(s.prevBalance) || 0);
+        preview.className = 'mt-3.5 p-3 rounded-xl border text-xs sm:text-sm bg-emerald-50 border-emerald-200 text-emerald-900 flex flex-wrap justify-between gap-2';
+        preview.innerHTML = `<div>استهلاك اليوم: <b class="num">${fmtNum(dayKwh)} ك.و (${fmtUsd(dayUsd)})</b></div><div>الإجمالي من أول الشهر: <b class="num">${fmtNum(totKwh)} ك.و ← ${fmtUsd(totUsd)}</b></div>`;
+      }
+
+      if (isDadMode) {
+        document.getElementById('adminView').classList.add('hidden');
+        document.getElementById('dadView').classList.remove('hidden');
+      }
+
+      document.getElementById('dateInput').value = todayISO();
+      document.getElementById('dadRefreshBtn').addEventListener('click', () => syncFromCloud(true));
+      document.getElementById('syncNowBtn').addEventListener('click', () => syncFromCloud(true));
+      document.getElementById('copyDadLinkBtn').addEventListener('click', () => {
+        const dadUrl = window.location.origin + window.location.pathname + '?view=dad';
+        copyText(dadUrl, 'تم نسخ رابط الوالد — ابعته على واتساب!');
+      });
+
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = btn.getAttribute('data-tab');
+          document.querySelectorAll('.tab-btn').forEach((b) => { b.classList.remove('tab-active'); b.classList.add('tab-inactive'); });
+          btn.classList.remove('tab-inactive'); btn.classList.add('tab-active');
+          ['daily', 'settings', 'archive'].forEach((t) => document.getElementById('tab-' + t).classList.toggle('hidden', t !== target));
+        });
+      });
+
+      document.getElementById('readingInput').addEventListener('input', updateLivePreview);
+
+      document.getElementById('readingForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const meter = parseFloat(document.getElementById('readingInput').value);
+        const date = document.getElementById('dateInput').value || todayISO();
+        const note = document.getElementById('noteInput').value.trim();
+        const sum = computeSummary();
+        if (!Number.isFinite(meter) || meter < sum.latestMeter) {
+          showToast(`أدخل رقماً يساوي أو أكبر من ${fmtNum(sum.latestMeter)}`, 'error');
+          return;
+        }
+        state.readings.push({ id: 'r_' + Date.now(), date, meter, note });
+        document.getElementById('readingInput').value = '';
+        document.getElementById('noteInput').value = '';
+        renderAll();
+        await syncToCloud();
+        showToast('تم حفظ قراءة اليوم بنجاح', 'success');
+      });
+
+      document.getElementById('readingsTableBody').addEventListener('click', (e) => {
+        const btn = e.target.closest('.delete-reading-btn');
+        if (!btn) return;
+        const id = btn.getAttribute('data-delete-id');
+        openModal({
+          title: 'حذف القراءة',
+          bodyHtml: 'هل تريد حذف هذه القراءة؟',
+          confirmLabel: 'حذف',
+          confirmClass: 'bg-rose-600 hover:bg-rose-700',
+          onConfirm: async () => {
+            state.readings = state.readings.filter((r) => r.id !== id);
+            renderAll();
+            await syncToCloud();
+            showToast('تم حذف القراءة', 'info');
+          }
+        });
+      });
+
+      document.getElementById('clearReadingsBtn').addEventListener('click', () => {
+        openModal({
+          title: 'مسح سجل الشهر',
+          bodyHtml: 'سيتم مسح قراءات هذا الشهر مع الإبقاء على العداد السابق الثابت.',
+          confirmLabel: 'مسح',
+          confirmClass: 'bg-rose-600 hover:bg-rose-700',
+          onConfirm: async () => {
+            state.readings = [];
+            renderAll();
+            await syncToCloud();
+          }
+        });
+      });
+
+      document.getElementById('quickEditStartBtn').addEventListener('click', () => {
+        openModal({
+          title: 'تعديل العداد السابق الثابت',
+          bodyHtml: `<input id="modalStartInput" type="number" step="0.1" value="${state.settings.startMeter}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-lg font-extrabold num" />`,
+          onConfirm: async () => {
+            const v = parseFloat(document.getElementById('modalStartInput').value);
+            if (!Number.isFinite(v) || v < 0) return;
+            state.settings.startMeter = v;
+            renderAll();
+            await syncToCloud();
+            showToast('تم تحديث العداد السابق', 'success');
+          }
+        });
+      });
+
+      document.getElementById('settingsForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        state.settings.provider = document.getElementById('setProvider').value.trim();
+        state.settings.subscriber = document.getElementById('setSubscriber').value.trim();
+        state.settings.monthLabel = document.getElementById('setMonthLabel').value.trim();
+        state.settings.amp = document.getElementById('setAmp').value.trim();
+        state.settings.startMeter = parseFloat(document.getElementById('setStartMeter').value) || 0;
+        state.settings.kwhPrice = parseFloat(document.getElementById('setKwhPrice').value) || 0;
+        state.settings.fixedFee = parseFloat(document.getElementById('setFixedFee').value) || 0;
+        state.settings.prevBalance = parseFloat(document.getElementById('setPrevBalance').value) || 0;
+        state.settings.exchangeRate = parseFloat(document.getElementById('setExchangeRate').value) || 89500;
+        renderAll();
+        await syncToCloud();
+        showToast('تم حفظ الإعدادات', 'success');
+      });
+
+      document.getElementById('newMonthBtn').addEventListener('click', () => {
+        const sum = computeSummary();
+        openModal({
+          title: 'إقفال الشهر وبدء شهر جديد',
+          bodyHtml: `<p class="mb-2">سيصبح العداد السابق الثابت للشهر الجديد: <b class="num">${fmtNum(sum.latestMeter)}</b></p><input id="modalMonthName" type="text" value="كانون الأول 2026" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold" />`,
+          confirmLabel: 'بدء الشهر',
+          onConfirm: async () => {
+            const nextName = document.getElementById('modalMonthName').value.trim() || 'شهر جديد';
+            if (sum.daysLogged > 0) {
+              state.archive.unshift({
+                id: 'm_' + Date.now(),
+                monthLabel: state.settings.monthLabel,
+                startMeter: state.settings.startMeter,
+                endMeter: sum.latestMeter,
+                totalKwh: sum.totalKwh,
+                kwhPrice: state.settings.kwhPrice,
+                fixedFee: state.settings.fixedFee,
+                finalBalanceUsd: sum.totalUsd,
+                note: `${sum.daysLogged} قراءة`
+              });
+            }
+            state.settings.startMeter = sum.latestMeter;
+            state.settings.monthLabel = nextName;
+            state.settings.prevBalance = 0;
+            state.readings = [];
+            renderAll();
+            await syncToCloud();
+            showToast(`تم فتح ${nextName}`, 'success');
+          }
+        });
+      });
+
+      document.getElementById('copyWhatsappBtn').addEventListener('click', () => {
+        const s = state.settings;
+        const sum = computeSummary();
+        const txt = `⚡ *${s.provider} (${s.amp})*\n📅 ${s.monthLabel}\n• العداد السابق: ${fmtNum(s.startMeter)}\n• العداد الحالي: ${fmtNum(sum.latestMeter)}\n• الاستهلاك: ${fmtNum(sum.totalKwh)} ك.واط\n💰 *المجموع حتى الآن: ${fmtUsd(sum.totalUsd)}* (${fmtLbp(sum.totalUsd)})`;
+        copyText(txt, 'تم نسخ الملخص');
+      });
+
+      document.getElementById('modalCloseBtn').addEventListener('click', closeModal);
+      document.getElementById('modalCancelBtn').addEventListener('click', closeModal);
+      document.getElementById('modalConfirmBtn').addEventListener('click', () => { const cb = modalConfirmCallback; closeModal(); if (cb) cb(); });
+
+      renderAll();
+      syncFromCloud(false);
+    })();
+  </script>
+</body>
+</html>
