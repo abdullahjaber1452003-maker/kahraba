@@ -365,11 +365,10 @@
       emptyC.classList.add('hidden');
       if (chart) chart.destroy();
       const isDark = document.documentElement.classList.contains('dark');
-      chart = new Chart(canvas.getContext('2d'), {
+      try { chart = new Chart(canvas.getContext('2d'), {
         type: 'bar',
         data: { labels: sum.rows.map(r => fmtDate(r.date).slice(0, 5)), datasets: [{ data: sum.rows.map(r => r.dailyKwh), backgroundColor: isDark ? 'rgba(56,189,248,0.85)' : 'rgba(20,86,168,0.88)', borderRadius: 8, maxBarThickness: 32 }] },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, grid: { color: isDark ? '#1e293b' : '#f1f5f9' }, ticks: { color: isDark ? '#94a3b8' : '#475569' } }, x: { grid: { display: false }, ticks: { color: isDark ? '#94a3b8' : '#475569' } } } }
-      });
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, grid: { color: isDark ? '#1e293b' : '#f1f5f9' }, ticks: { color: isDark ? '#94a3b8' : '#475569' } }, x: { grid: { display: false }, ticks: { color: isDark ? '#94a3b8' : '#475569' } } } } }); } catch (e) {}
     }
     if (window.lucide) window.lucide.createIcons();
   }
@@ -466,7 +465,7 @@
     const lbl = document.getElementById('receiptScanText'); lbl.textContent = '⏳ جاري قراءة الوصل...';
     try {
       const data = await scanPhotoWithAI(file, 'receipt');
-      if (data && Number.isFinite(data.currentMeter)) {
+      const cm = data ? parseFloat(data.currentMeter) : NaN; if (Number.isFinite(cm)) { data.currentMeter = cm;
         if (data.title) document.getElementById('onbName').value = data.title;
         document.getElementById('onbStart').value = data.currentMeter;
         if (Number.isFinite(data.fixedFee)) document.getElementById('onbFee').value = data.fixedFee;
@@ -482,7 +481,7 @@
     const lbl = document.getElementById('meterScanText'); lbl.textContent = '⏳ جاري القراءة...';
     try {
       const data = await scanPhotoWithAI(file, 'meter');
-      if (data && Number.isFinite(data.meter)) { openEntryModal(data.meter); showToast(`تم قراءة العداد: ${data.meter}`, 'success'); }
+      const mNum = data ? parseFloat(data.meter) : NaN; if (Number.isFinite(mNum)) { openEntryModal(mNum); showToast(`تم قراءة العداد: ${mNum}`, 'success'); }
       else if (data) { openEntryModal(); showToast('الرقم غير واضح بالصورة', 'error'); }
     } catch (err) { openEntryModal(); showToast('تعذّرت قراءة الصورة', 'error'); }
     lbl.textContent = 'صوّر العداد'; e.target.value = '';
