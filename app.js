@@ -608,13 +608,11 @@
   // Boot
   authSession = loadAuth();
   appData = loadAppData();
-  if (!authSession) {
-    showScreen('auth');
-  } else if (appData && appData.meters.length) {
+  if (appData && appData.meters.length) {
     showScreen('mainApp'); renderApp();
-    if (authSession.token) pullFromCloud();
+    if (authSession && authSession.token) pullFromCloud();
   } else {
     showScreen('setup');
-    if (authSession.token) pullFromCloud();
+    if (authSession && authSession.token) pullFromCloud();
   }
 })();
