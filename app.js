@@ -7,8 +7,9 @@
   const THEME_KEY = 'lb_kahraba_theme';
 
   let appData = null;
-  let authSession = null; // { token, shareId, phone } or { guest: true }
+  let authSession = null;
   let chart = null;
+  let archChart = null;
   let modalCb = null;
 
   function encodeB64(str) {
@@ -26,39 +27,15 @@
 
   try { if (localStorage.getItem(THEME_KEY) === 'dark') document.documentElement.classList.add('dark'); } catch (e) {}
 
-  function loadAuth() {
-    try { const r = localStorage.getItem(AUTH_KEY); return r ? JSON.parse(r) : null; } catch (e) { return null; }
-  }
-  function saveAuth(s) {
-    authSession = s;
-    try { if (s) localStorage.setItem(AUTH_KEY, JSON.stringify(s)); else localStorage.removeItem(AUTH_KEY); } catch (e) {}
-  }
-
-  function loadAppData() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const p = JSON.parse(raw);
-        if (p && Array.isArray(p.meters) && p.meters.length) return p;
-      }
-    } catch (e) {}
-    return null;
-  }
-  function saveLocalOnly() {
-    try { if (appData) localStorage.setItem(STORAGE_KEY, JSON.stringify(appData)); } catch (e) {}
-  }
-
-  function setCloudBadge(txt) {
-    const el = document.getElementById('cloudBadge');
-    if (el) el.textContent = txt;
-  }
+  function loadAuth() { try { const r = localStorage.getItem(AUTH_KEY); return r ? JSON.parse(r) : null; } catch (e) { return null; } }
+  function saveAuth(s) { authSession = s; try { if (s) localStorage.setItem(AUTH_KEY, JSON.stringify(s)); else localStorage.removeItem(AUTH_KEY); } catch (e) {} }
+  function loadAppData() { try { const raw = localStorage.getItem(STORAGE_KEY); if (raw) { const p = JSON.parse(raw); if (p && Array.isArray(p.meters) && p.meters.length) return p; } } catch (e) {} return null; }
+  function saveLocalOnly() { try { if (appData) localStorage.setItem(STORAGE_KEY, JSON.stringify(appData)); } catch (e) {} }
+  function setCloudBadge(txt) { const el = document.getElementById('cloudBadge'); if (el) el.textContent = txt; }
 
   async function syncToCloud() {
     saveLocalOnly();
-    if (!authSession || !authSession.token || !appData) {
-      setCloudBadge('حفظ محلي');
-      return;
-    }
+    if (!authSession || !authSession.token || !appData) { setCloudBadge('حفظ محلي'); return; }
     setCloudBadge('جاري الحفظ...');
     try {
       const res = await fetch(`${API_URL}/api/data`, {
@@ -66,11 +43,8 @@
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authSession.token}` },
         body: JSON.stringify({ data: appData })
       });
-      if (res.ok) setCloudBadge('محفوظ بالسحابة ✓');
-      else setCloudBadge('تعذّر الحفظ');
-    } catch (e) {
-      setCloudBadge('حفظ مؤقت بالجهاز');
-    }
+      setCloudBadge(res.ok ? 'محفوظ بالسحابة ✓' : 'تعذّر الحفظ');
+    } catch (e) { setCloudBadge('حفظ مؤقت بالجهاز'); }
   }
 
   async function pullFromCloud() {
@@ -78,18 +52,14 @@
     setCloudBadge('جاري التحديث...');
     try {
       const res = await fetch(`${API_URL}/api/data`, { headers: { Authorization: `Bearer ${authSession.token}` } });
-      if (res.status === 401) { saveAuth(null); showScreen('auth'); return; }
+      if (res.status === 401) { saveAuth(null); setCloudBadge('حفظ محلي'); return; }
       const json = await res.json();
       if (json.ok && json.shareId) { authSession.shareId = json.shareId; saveAuth(authSession); }
       if (json.ok && json.data && Array.isArray(json.data.meters) && json.data.meters.length) {
-        appData = json.data;
-        saveLocalOnly();
-        renderApp();
+        appData = json.data; saveLocalOnly(); renderApp();
       }
       setCloudBadge('محفوظ بالسحابة ✓');
-    } catch (e) {
-      setCloudBadge('حفظ محلي');
-    }
+    } catch (e) { setCloudBadge('حفظ محلي'); }
   }
 
   function activeMeter() {
@@ -193,11 +163,7 @@
       body: JSON.stringify({ base64, mimeType: 'image/jpeg', mode })
     });
     const data = await res.json();
-    if (data && data.error === 'missing_gemini_key') {
-      showToast('أضف GEMINI_API_KEY في Cloudflare لتفعيل قراءة الصور', 'info');
-      if (mode === 'meter') openEntryModal();
-      return null;
-    }
+    if (data && data.error) { showToast(String(data.error), 'error'); return null; }
     return data;
   }
 
@@ -225,6 +191,30 @@
   }
 
   function renderSharedMeter(meterObj) {
+    // If there is an unpaid closed month, keep showing it to Dad until marked paid!
+    const unpaidList = (meterObj.archive || []).filter(a => a.paid === false);
+    const unpaid = unpaidList.length ? unpaidList[unpaidList.length - 1] : null; // oldest unpaid first
+    const unpaidBanner = document.getElementById('shUnpaidBanner');
+    const statusLabel = document.getElementById('shStatusLabel');
+    const logBox = document.getElementById('shLogBox');
+
+    if (unpaid) {
+      unpaidBanner.classList.remove('hidden');
+      unpaidBanner.textContent = `فاتورة شهر «${unpaid.monthLabel}» — بانتظار الدفع`;
+      statusLabel.textContent = `المستحق للدفع عن ${unpaid.monthLabel}`;
+      document.getElementById('shTitle').textContent = `${meterObj.settings.title} • ${unpaid.monthLabel}`;
+      document.getElementById('shTotalUsd').textContent = fmtUsd(unpaid.totalUsd);
+      document.getElementById('shTotalLbp').textContent = fmtLbp(unpaid.totalUsd, meterObj.settings.exchangeRate);
+      document.getElementById('shStart').textContent = fmtNum(unpaid.startMeter);
+      document.getElementById('shLatest').textContent = fmtNum(unpaid.endMeter);
+      document.getElementById('shKwh').textContent = `${fmtNum(unpaid.totalKwh)} ك.و`;
+      logBox.classList.add('hidden');
+      return;
+    }
+
+    unpaidBanner.classList.add('hidden');
+    logBox.classList.remove('hidden');
+    statusLabel.textContent = 'المجموع عليك حتى اليوم';
     const sum = compute(meterObj);
     document.getElementById('shTitle').textContent = `${meterObj.settings.title} • ${meterObj.settings.monthLabel}`;
     document.getElementById('shTotalUsd').textContent = fmtUsd(sum.totalUsd);
@@ -241,14 +231,13 @@
       : '<p class="py-4 text-center text-slate-500">لا توجد قراءات بعد.</p>';
   }
 
-  // Handle Shared / Live Family Links
+  // Handle Shared / Live Family Links (No login required!)
   const params = new URLSearchParams(window.location.search);
   const liveId = params.get('live');
   const shareParam = params.get('share');
 
   if (liveId) {
     showScreen('shared');
-    document.getElementById('shBadge').textContent = 'مباشر حيّ ✓';
     const refBtn = document.getElementById('shRefreshBtn');
     refBtn.classList.remove('hidden');
     async function loadLive() {
@@ -289,9 +278,7 @@
       p.textContent = `الرقم أصغر من آخر قراءة (${fmtNum(sum.latestMeter)})`;
       return;
     }
-    const dk = Number((v - sum.latestMeter).toFixed(2));
-    const tk = Number((v - s.startMeter).toFixed(2));
-    const tu = tk * s.kwhPrice + s.fixedFee;
+    const dk = Number((v - sum.latestMeter).toFixed(2)), tk = Number((v - s.startMeter).toFixed(2)), tu = tk * s.kwhPrice + s.fixedFee;
     p.className = 'p-3 rounded-xl border text-xs bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 flex flex-wrap justify-between gap-2';
     p.innerHTML = `<span>اليوم: <b class="num">+${fmtNum(dk)} ك.و (${fmtUsd(dk * s.kwhPrice)})</b></span><span>المجموع: <b class="num">${fmtUsd(tu)}</b></span>`;
   }
@@ -310,6 +297,38 @@
     document.getElementById('kpiTotalUsd').textContent = fmtUsd(sum.totalUsd);
     document.getElementById('kpiTotalLbp').textContent = fmtLbp(sum.totalUsd, s.exchangeRate);
 
+    // Unpaid Banner
+    const unpaid = (m.archive || []).find(a => a.paid === false);
+    const uBanner = document.getElementById('unpaidBanner');
+    if (unpaid) {
+      uBanner.classList.remove('hidden');
+      document.getElementById('unpaidBannerTitle').textContent = `فاتورة «${unpaid.monthLabel}» (${fmtUsd(unpaid.totalUsd)}) بانتظار الدفع`;
+    } else {
+      uBanner.classList.add('hidden');
+    }
+
+    // Month-to-Month Comparison Pill (compare latest archived month vs current or previous archived)
+    const cmpPill = document.getElementById('monthComparePill');
+    const archList = m.archive || [];
+    if (archList.length >= 1) {
+      const prevM = archList[0];
+      const baseUsd = sum.rows.length ? sum.totalUsd : (archList[1] ? archList[1].totalUsd : null);
+      const compareTarget = sum.rows.length ? prevM : (archList[1] || null);
+      const currentVal = sum.rows.length ? sum.totalUsd : prevM.totalUsd;
+      const currentName = sum.rows.length ? s.monthLabel : prevM.monthLabel;
+      if (compareTarget && compareTarget.totalUsd > 0) {
+        const diff = currentVal - compareTarget.totalUsd;
+        const pct = Math.round((diff / compareTarget.totalUsd) * 100);
+        cmpPill.classList.remove('hidden');
+        if (diff <= 0) {
+          cmpPill.innerHTML = `<span class="font-bold text-emerald-700 dark:text-emerald-400">📉 تحسّن (${esc(currentName)} مقارنة بـ ${esc(compareTarget.monthLabel)}): وفّرت <b class="num">${fmtUsd(Math.abs(diff))} (${Math.abs(pct)}%)</b></span>`;
+        } else {
+          cmpPill.innerHTML = `<span class="font-bold text-rose-700 dark:text-rose-400">📈 زيادة (${esc(currentName)} مقارنة بـ ${esc(compareTarget.monthLabel)}): <b class="num">+${fmtUsd(diff)} (+${pct}%)</b></span>`;
+        }
+      } else { cmpPill.classList.add('hidden'); }
+    } else { cmpPill.classList.add('hidden'); }
+
+    // Budget bar
     const budget = Number(s.budgetUsd) || 0, bBar = document.getElementById('budgetBar'), bTxt = document.getElementById('budgetStatusText');
     if (budget > 0) {
       const pct = Math.min(100, Math.round((sum.totalUsd / budget) * 100)), rem = budget - sum.totalUsd;
@@ -355,9 +374,57 @@
     document.getElementById('setBudget').value = s.budgetUsd || '';
     document.getElementById('setLbp').value = s.exchangeRate;
 
-    document.getElementById('archiveList').innerHTML = (m.archive && m.archive.length)
-      ? m.archive.map(a => `<div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3.5 flex items-center justify-between"><div><div class="font-extrabold text-sm">${esc(a.monthLabel)}</div><div class="text-xs text-slate-500 num">${fmtNum(a.startMeter)} → ${fmtNum(a.endMeter)} (${fmtNum(a.totalKwh)} ك.و)</div></div><div class="font-extrabold text-blue-800 dark:text-sky-400 num">${fmtUsd(a.totalUsd)}</div></div>`).join('')
-      : '<p class="text-sm text-slate-500">لا توجد أشهر مؤرشفة بعد.</p>';
+    // Archive with Paid Toggle + Month-to-Month Diff
+    const archEl = document.getElementById('archiveList');
+    if (!archList.length) {
+      archEl.innerHTML = '<p class="text-sm text-slate-500">لا توجد أشهر مؤرشفة بعد. عند ضغط «شهر جديد» يُحفظ الشهر هنا وتظهر المقارنة تلقائياً.</p>';
+      document.getElementById('archiveChartBox').classList.add('hidden');
+    } else {
+      document.getElementById('archiveChartBox').classList.remove('hidden');
+      archEl.innerHTML = archList.map((a, idx) => {
+        const prevA = archList[idx + 1];
+        let diffHtml = '';
+        if (prevA && prevA.totalUsd > 0) {
+          const d = a.totalUsd - prevA.totalUsd;
+          const p = Math.round((d / prevA.totalUsd) * 100);
+          diffHtml = d <= 0
+            ? `<span class="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">📉 وفّرت ${fmtUsd(Math.abs(d))} (${Math.abs(p)}%) عن ${esc(prevA.monthLabel)}</span>`
+            : `<span class="text-[11px] font-bold text-rose-600 dark:text-rose-400">📈 +${fmtUsd(d)} (+${p}%) عن ${esc(prevA.monthLabel)}</span>`;
+        }
+        const isPaid = a.paid !== false;
+        return `
+          <div class="rounded-2xl border ${isPaid ? 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60' : 'border-amber-400 bg-amber-50/60 dark:bg-amber-950/30'} p-4 space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="font-extrabold text-sm">${esc(a.monthLabel)}</div>
+                <div class="text-xs text-slate-500 num mt-0.5">${fmtNum(a.startMeter)} → ${fmtNum(a.endMeter)} (${fmtNum(a.totalKwh)} ك.و)</div>
+                ${diffHtml ? `<div class="mt-1">${diffHtml}</div>` : ''}
+              </div>
+              <div class="text-left">
+                <div class="font-extrabold text-blue-800 dark:text-sky-400 text-base num">${fmtUsd(a.totalUsd)}</div>
+                <button type="button" data-toggle-paid="${idx}" class="toggle-paid-btn mt-1 px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${isPaid ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300' : 'bg-amber-400 text-slate-950'}">
+                  ${isPaid ? 'مدفوع ✓' : 'اضغط: تم الدفع'}
+                </button>
+              </div>
+            </div>
+          </div>`;
+      }).join('');
+
+      try {
+        const isDark = document.documentElement.classList.contains('dark');
+        const chartItems = [...archList].reverse();
+        if (sum.rows.length) chartItems.push({ monthLabel: s.monthLabel + ' (حالي)', totalUsd: sum.totalUsd });
+        if (archChart) archChart.destroy();
+        archChart = new Chart(document.getElementById('archiveChart').getContext('2d'), {
+          type: 'bar',
+          data: {
+            labels: chartItems.map(x => x.monthLabel),
+            datasets: [{ data: chartItems.map(x => Number(x.totalUsd.toFixed(2))), backgroundColor: isDark ? 'rgba(251,191,36,0.85)' : 'rgba(15,76,154,0.85)', borderRadius: 8, maxBarThickness: 38 }]
+          },
+          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true }, x: { grid: { display: false } } } }
+        });
+      } catch (e) {}
+    }
 
     const emptyC = document.getElementById('chartEmpty'), canvas = document.getElementById('consumptionChart');
     if (!sum.rows.length) { emptyC.classList.remove('hidden'); if (chart) { chart.destroy(); chart = null; } }
@@ -365,54 +432,64 @@
       emptyC.classList.add('hidden');
       if (chart) chart.destroy();
       const isDark = document.documentElement.classList.contains('dark');
-      try { chart = new Chart(canvas.getContext('2d'), {
-        type: 'bar',
-        data: { labels: sum.rows.map(r => fmtDate(r.date).slice(0, 5)), datasets: [{ data: sum.rows.map(r => r.dailyKwh), backgroundColor: isDark ? 'rgba(56,189,248,0.85)' : 'rgba(20,86,168,0.88)', borderRadius: 8, maxBarThickness: 32 }] },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, grid: { color: isDark ? '#1e293b' : '#f1f5f9' }, ticks: { color: isDark ? '#94a3b8' : '#475569' } }, x: { grid: { display: false }, ticks: { color: isDark ? '#94a3b8' : '#475569' } } } } }); } catch (e) {}
+      try {
+        chart = new Chart(canvas.getContext('2d'), {
+          type: 'bar',
+          data: { labels: sum.rows.map(r => fmtDate(r.date).slice(0, 5)), datasets: [{ data: sum.rows.map(r => r.dailyKwh), backgroundColor: isDark ? 'rgba(56,189,248,0.85)' : 'rgba(20,86,168,0.88)', borderRadius: 8, maxBarThickness: 32 }] },
+          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, grid: { color: isDark ? '#1e293b' : '#f1f5f9' }, ticks: { color: isDark ? '#94a3b8' : '#475569' } }, x: { grid: { display: false }, ticks: { color: isDark ? '#94a3b8' : '#475569' } } } }
+        });
+      } catch (e) {}
     }
     if (window.lucide) window.lucide.createIcons();
   }
 
-  // Auth Handlers
+  // Event Listeners
+  document.getElementById('markPaidBannerBtn').addEventListener('click', () => {
+    const m = activeMeter();
+    const unpaid = (m.archive || []).find(a => a.paid === false);
+    if (!unpaid) return;
+    unpaid.paid = true;
+    unpaid.paidAt = todayISO();
+    renderApp(); syncToCloud();
+    showToast(`تم تأكيد دفع «${unpaid.monthLabel}» — تحوّل عرض الوالد للشهر الجديد ✓`, 'success');
+  });
+
+  document.getElementById('archiveList').addEventListener('click', (e) => {
+    const btn = e.target.closest('.toggle-paid-btn');
+    if (!btn) return;
+    const idx = parseInt(btn.getAttribute('data-toggle-paid'), 10);
+    const m = activeMeter();
+    if (!m.archive || !m.archive[idx]) return;
+    m.archive[idx].paid = m.archive[idx].paid === false ? true : false;
+    renderApp(); syncToCloud();
+    showToast(m.archive[idx].paid ? 'تم تحديد الشهر كـ مدفوع ✓' : 'تم تحديد الشهر كـ غير مدفوع', 'info');
+  });
+
   document.getElementById('authForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const phone = document.getElementById('authPhone').value.trim();
-    const pin = document.getElementById('authPin').value.trim();
-    const btn = document.getElementById('authSubmitBtn');
-    btn.textContent = 'جاري التحقق...'; btn.disabled = true;
+    const phone = document.getElementById('authPhone').value.trim(), pin = document.getElementById('authPin').value.trim();
+    const btn = document.getElementById('authSubmitBtn'); btn.textContent = 'جاري التحقق...'; btn.disabled = true;
     try {
       const existingLocal = loadAppData();
-      const res = await fetch(`${API_URL}/api/auth`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone, pin, initialData: existingLocal })
-      });
+      const res = await fetch(`${API_URL}/api/auth`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, pin, initialData: existingLocal }) });
       const json = await res.json();
       if (!json.ok) { showToast(json.error || 'خطأ في الدخول', 'error'); }
       else {
         saveAuth({ token: json.token, shareId: json.shareId, phone });
         if (json.data && Array.isArray(json.data.meters) && json.data.meters.length) {
-          appData = json.data; saveLocalOnly();
-          showScreen('mainApp'); renderApp();
+          appData = json.data; saveLocalOnly(); showScreen('mainApp'); renderApp();
         } else if (existingLocal) {
-          appData = existingLocal;
-          showScreen('mainApp'); renderApp(); await syncToCloud();
-        } else {
-          showScreen('setup');
-        }
+          appData = existingLocal; showScreen('mainApp'); renderApp(); await syncToCloud();
+        } else { showScreen('setup'); }
         setCloudBadge('محفوظ بالسحابة ✓');
         showToast(json.isNew ? 'تم إنشاء حسابك وحفظه بالسحابة ✓' : 'تم تسجيل الدخول واستعادة بياناتك ✓', 'success');
       }
-    } catch (err) {
-      showToast('تعذّر الاتصال بالسحابة، تأكد من الإنترنت', 'error');
-    }
+    } catch (err) { showToast('تعذّر الاتصال بالسحابة', 'error'); }
     btn.textContent = 'دخول / إنشاء حساب جديد'; btn.disabled = false;
   });
 
   document.getElementById('skipAuthBtn').addEventListener('click', () => {
-    saveAuth({ guest: true });
-    if (appData && appData.meters.length) { showScreen('mainApp'); renderApp(); }
-    else showScreen('setup');
+    if (appData && appData.meters.length) { showScreen('mainApp'); renderApp(); } else showScreen('setup');
   });
 
   document.getElementById('accountBtn').addEventListener('click', () => {
@@ -420,13 +497,10 @@
       openModal({
         title: 'حسابك السحابي',
         bodyHtml: `<p class="mb-2">مسجّل بالرقم: <b class="num">${esc(authSession.phone)}</b></p><p class="text-xs text-slate-500">جميع عداداتك وقراءاتك محفوظة تلقائياً في السحابة.</p>`,
-        confirmLabel: 'تسجيل الخروج',
-        confirmClass: 'bg-rose-600 hover:bg-rose-700',
-        onConfirm: () => { saveAuth(null); showScreen('auth'); }
+        confirmLabel: 'تسجيل الخروج', confirmClass: 'bg-rose-600 hover:bg-rose-700',
+        onConfirm: () => { saveAuth(null); setCloudBadge('حفظ محلي'); }
       });
-    } else {
-      showScreen('auth');
-    }
+    } else { showScreen('auth'); }
   });
 
   document.getElementById('themeToggleBtn').addEventListener('click', () => {
@@ -440,13 +514,12 @@
   document.getElementById('addMeterBtn').addEventListener('click', () => {
     openModal({
       title: 'إضافة اشتراك / عداد جديد',
-      bodyHtml: `<div class="space-y-3"><div><label class="block text-xs font-bold mb-1">اسم الاشتراك</label><input id="nmTitle" type="text" placeholder="اشتراك المحل" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold" /></div><div class="grid grid-cols-2 gap-2"><div><label class="block text-xs font-bold mb-1">العداد السابق</label><input id="nmStart" type="number" step="0.1" placeholder="1000" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-extrabold num" /></div><div><label class="block text-xs font-bold mb-1">سعر الكيلو ($)</label><input id="nmRate" type="number" step="0.001" value="0.65" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold num" /></div></div></div>`,
+      bodyHtml: `<div class="space-y-3"><div><label class="block text-xs font-bold mb-1">اسم الاشتراك</label><input id="nmTitle" type="text" placeholder="اشتراك المحل" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold" /></div><div class="grid grid-cols-2 gap-2"><div><label class="block text-xs font-bold mb-1">العداد السابق</label><input id="nmStart" type="number" step="any" placeholder="1000" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-extrabold num" /></div><div><label class="block text-xs font-bold mb-1">سعر الكيلو ($)</label><input id="nmRate" type="number" step="any" value="0.65" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold num" /></div></div></div>`,
       confirmLabel: 'إضافة',
       onConfirm: () => {
         const title = document.getElementById('nmTitle').value.trim() || 'اشتراك جديد', start = parseFloat(document.getElementById('nmStart').value) || 0, rate = parseFloat(document.getElementById('nmRate').value) || 0.65, id = 'm_' + Date.now();
         appData.meters.push({ id, settings: { title, monthLabel: 'الشهر الحالي', startMeter: start, kwhPrice: rate, fixedFee: 6.00, budgetUsd: 100, exchangeRate: 89500 }, readings: [], archive: [] });
-        appData.activeId = id; renderApp(); syncToCloud();
-        showToast(`تمت إضافة "${title}"`, 'success');
+        appData.activeId = id; renderApp(); syncToCloud(); showToast(`تمت إضافة "${title}"`, 'success');
       }
     });
   });
@@ -465,11 +538,12 @@
     const lbl = document.getElementById('receiptScanText'); lbl.textContent = '⏳ جاري قراءة الوصل...';
     try {
       const data = await scanPhotoWithAI(file, 'receipt');
-      const cm = data ? parseFloat(data.currentMeter) : NaN; if (Number.isFinite(cm)) { data.currentMeter = cm;
+      const cm = data ? parseFloat(data.currentMeter) : NaN;
+      if (Number.isFinite(cm)) {
         if (data.title) document.getElementById('onbName').value = data.title;
-        document.getElementById('onbStart').value = data.currentMeter;
-        if (Number.isFinite(data.fixedFee)) document.getElementById('onbFee').value = data.fixedFee;
-        if (Number.isFinite(data.kwhPrice) && data.kwhPrice > 0) document.getElementById('onbRate').value = data.kwhPrice;
+        document.getElementById('onbStart').value = cm;
+        if (Number.isFinite(parseFloat(data.fixedFee))) document.getElementById('onbFee').value = parseFloat(data.fixedFee);
+        if (Number.isFinite(parseFloat(data.kwhPrice)) && parseFloat(data.kwhPrice) > 0) document.getElementById('onbRate').value = parseFloat(data.kwhPrice);
         showToast('تم قراءة الوصل تلقائياً!', 'success');
       }
     } catch (err) { showToast('تعذّرت قراءة الصورة', 'error'); }
@@ -481,8 +555,9 @@
     const lbl = document.getElementById('meterScanText'); lbl.textContent = '⏳ جاري القراءة...';
     try {
       const data = await scanPhotoWithAI(file, 'meter');
-      const mNum = data ? parseFloat(data.meter) : NaN; if (Number.isFinite(mNum)) { openEntryModal(mNum); showToast(`تم قراءة العداد: ${mNum}`, 'success'); }
-      else if (data && data.error) { showToast(String(data.error), 'error'); } else if (data) { openEntryModal(); showToast('الرقم غير واضح بالصورة', 'error'); }
+      const mVal = data ? parseFloat(data.meter) : NaN;
+      if (Number.isFinite(mVal)) { openEntryModal(mVal); showToast(`تم قراءة العداد: ${mVal}`, 'success'); }
+      else if (data) { openEntryModal(); showToast('الرقم غير واضح بالصورة', 'error'); }
     } catch (err) { openEntryModal(); showToast('تعذّرت قراءة الصورة', 'error'); }
     lbl.textContent = 'صوّر العداد'; e.target.value = '';
   });
@@ -514,7 +589,7 @@
       const t = btn.getAttribute('data-tab');
       document.querySelectorAll('.tab-btn').forEach(b => { b.classList.remove('tab-active'); b.classList.add('tab-inactive'); });
       btn.classList.remove('tab-inactive'); btn.classList.add('tab-active');
-      ['daily', 'settings', 'archive'].forEach(k => document.getElementById('tab-' + k).classList.toggle('hidden', k !== t));
+      ['daily', 'archive', 'settings'].forEach(k => document.getElementById('tab-' + k).classList.toggle('hidden', k !== t));
     });
   });
 
@@ -540,12 +615,12 @@
 
   document.getElementById('quickEditStartBtn').addEventListener('click', () => {
     const m = activeMeter();
-    openModal({ title: 'تعديل العداد السابق الثابت', bodyHtml: `<input id="mStart" type="number" step="0.1" value="${m.settings.startMeter}" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-lg font-extrabold num" />`, onConfirm: () => { const v = parseFloat(document.getElementById('mStart').value); if (Number.isFinite(v)) { m.settings.startMeter = v; renderApp(); syncToCloud(); } } });
+    openModal({ title: 'تعديل العداد السابق الثابت', bodyHtml: `<input id="mStart" type="number" step="any" value="${m.settings.startMeter}" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-lg font-extrabold num" />`, onConfirm: () => { const v = parseFloat(document.getElementById('mStart').value); if (Number.isFinite(v)) { m.settings.startMeter = v; renderApp(); syncToCloud(); } } });
   });
 
   document.getElementById('editBudgetBtn').addEventListener('click', () => {
     const m = activeMeter();
-    openModal({ title: 'تحديد سقف الميزانية الشهرية ($)', bodyHtml: `<input id="mBudget" type="number" step="1" min="0" value="${m.settings.budgetUsd || 100}" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-lg font-extrabold num" />`, onConfirm: () => { m.settings.budgetUsd = parseFloat(document.getElementById('mBudget').value) || 0; renderApp(); syncToCloud(); } });
+    openModal({ title: 'تحديد سقف الميزانية الشهرية ($)', bodyHtml: `<input id="mBudget" type="number" step="any" min="0" value="${m.settings.budgetUsd || 100}" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-lg font-extrabold num" />`, onConfirm: () => { m.settings.budgetUsd = parseFloat(document.getElementById('mBudget').value) || 0; renderApp(); syncToCloud(); } });
   });
 
   document.getElementById('settingsForm').addEventListener('submit', (e) => {
@@ -564,21 +639,22 @@
   document.getElementById('newMonthBtn').addEventListener('click', () => {
     const m = activeMeter(), sum = compute(m);
     openModal({
-      title: 'إقفال الشهر وبدء شهر جديد', bodyHtml: `<p class="mb-2">العداد السابق للشهر الجديد: <b class="num">${fmtNum(sum.latestMeter)}</b></p><input id="mMonth" type="text" value="الشهر القادم" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold" />`,
+      title: 'إقفال الشهر وبدء شهر جديد',
+      bodyHtml: `<p class="mb-2 text-xs text-slate-500">سيُحفظ هذا الشهر كـ «بانتظار الدفع» ويبقى ظاهراً عند الوالد حتى تضغط «تم الدفع».</p><p class="mb-2">العداد السابق للشهر الجديد: <b class="num">${fmtNum(sum.latestMeter)}</b></p><input id="mMonth" type="text" value="الشهر القادم" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold" />`,
       onConfirm: () => {
-        if (sum.rows.length) m.archive.unshift({ monthLabel: m.settings.monthLabel, startMeter: m.settings.startMeter, endMeter: sum.latestMeter, totalKwh: sum.totalKwh, totalUsd: sum.totalUsd });
+        m.archive.unshift({ id: 'arc_' + Date.now(), monthLabel: m.settings.monthLabel, startMeter: m.settings.startMeter, endMeter: sum.latestMeter, totalKwh: sum.totalKwh, totalUsd: sum.totalUsd, paid: false });
         m.settings.startMeter = sum.latestMeter; m.settings.monthLabel = document.getElementById('mMonth').value.trim() || 'شهر جديد'; m.readings = [];
-        renderApp(); syncToCloud(); showToast('تم بدء شهر جديد', 'success');
+        renderApp(); syncToCloud(); showToast('تم بدء الشهر الجديد — الفاتورة السابقة بانتظار الدفع', 'success');
       }
     });
   });
 
   document.getElementById('shareFamilyBtn').addEventListener('click', () => {
     if (authSession && authSession.shareId) {
-      copyText(`${window.location.origin}${window.location.pathname}?live=${authSession.shareId}`, 'تم نسخ رابط العيلة الحيّ — يتحدث تلقائياً عندهم!');
+      copyText(`${window.location.origin}${window.location.pathname}?live=${authSession.shareId}`, 'تم نسخ رابط العيلة الثابت — بدون تسجيل دخول!');
     } else {
-      const m = activeMeter(), compact = { settings: m.settings, readings: m.readings.slice(-15) };
-      copyText(`${window.location.origin}${window.location.pathname}?share=${encodeB64(JSON.stringify(compact))}`, 'تم نسخ رابط العيلة — ابعته على واتساب!');
+      const m = activeMeter(), compact = { settings: m.settings, readings: m.readings.slice(-15), archive: (m.archive || []).slice(0, 3) };
+      copyText(`${window.location.origin}${window.location.pathname}?share=${encodeB64(JSON.stringify(compact))}`, 'تم نسخ رابط العيلة!');
     }
   });
 
@@ -605,7 +681,6 @@
   document.getElementById('modalCancelBtn').addEventListener('click', closeModal);
   document.getElementById('modalConfirmBtn').addEventListener('click', () => { const cb = modalCb; closeModal(); if (cb) cb(); });
 
-  // Boot
   authSession = loadAuth();
   appData = loadAppData();
   if (appData && appData.meters.length) {
