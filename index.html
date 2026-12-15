@@ -17,9 +17,10 @@
   <style>
     body { font-family: 'Cairo', system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
     .num { font-family: 'Inter', 'Cairo', sans-serif; direction: ltr; unicode-bidi: embed; }
-    .hero-grad { background: linear-gradient(145deg, #082954 0%, #124d99 55%, #0284c7 100%); }
-    .dark .hero-grad { background: linear-gradient(145deg, #051630 0%, #0b3369 55%, #0369a1 100%); }
-    .tab-active { background: #0f4c9a; color: #fff; box-shadow: 0 2px 8px rgba(15,76,154,0.28); }
+    .hero-grad { background: linear-gradient(145deg, #061e3e 0%, #0e448a 52%, #0284c7 100%); }
+    .dark .hero-grad { background: linear-gradient(145deg, #030e21 0%, #092a58 55%, #0369a1 100%); }
+    .glass-card { background: rgba(255, 255, 255, 0.11); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.18); }
+    .tab-active { background: linear-gradient(135deg, #0e448a, #0284c7); color: #fff; box-shadow: 0 4px 12px rgba(14, 68, 138, 0.25); }
     .tab-inactive { background: transparent; color: #64748b; }
     .dark .tab-inactive { color: #94a3b8; }
     input[type="number"]::-webkit-inner-spin-button,
@@ -33,16 +34,16 @@
     <span id="toastIcon"></span><span id="toastText"></span>
   </div>
 
-  <div id="modalBackdrop" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
-    <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-md w-full p-5 border border-slate-200 dark:border-slate-800">
-      <div class="flex items-center justify-between mb-3">
+  <div id="modalBackdrop" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/65 backdrop-blur-xs p-4">
+    <div class="bg-white dark:bg-slate-900 rounded-3xl shadow-2xl max-w-md w-full p-5 border border-slate-200 dark:border-slate-800 max-h-[85vh] flex flex-col">
+      <div class="flex items-center justify-between mb-3 shrink-0">
         <h3 id="modalTitle" class="text-lg font-extrabold">تأكيد</h3>
-        <button id="modalCloseBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="x" class="w-5 h-5"></i></button>
+        <button id="modalCloseBtn" type="button" class="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
-      <div id="modalBody" class="text-sm text-slate-600 dark:text-slate-300 mb-5 leading-relaxed"></div>
-      <div class="flex items-center justify-end gap-2">
-        <button id="modalCancelBtn" type="button" class="px-4 py-2 rounded-xl text-sm font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800">إلغاء</button>
-        <button id="modalConfirmBtn" type="button" class="px-4 py-2 rounded-xl text-sm font-bold text-white bg-blue-700 hover:bg-blue-800">تأكيد</button>
+      <div id="modalBody" class="text-sm text-slate-600 dark:text-slate-300 mb-5 leading-relaxed overflow-y-auto"></div>
+      <div id="modalFooter" class="flex items-center justify-end gap-2 shrink-0">
+        <button id="modalCancelBtn" type="button" class="px-4 py-2.5 rounded-xl text-sm font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800">إلغاء</button>
+        <button id="modalConfirmBtn" type="button" class="px-4 py-2.5 rounded-xl text-sm font-bold text-white bg-blue-700 hover:bg-blue-800">تأكيد</button>
       </div>
     </div>
   </div>
@@ -71,14 +72,23 @@
     </div>
   </div>
 
-  <!-- AUTH VIEW (OPTIONAL) -->
+  <!-- AUTH VIEW (GOOGLE + PHONE/PIN) -->
   <div id="authView" class="hidden max-w-md mx-auto px-4 pt-8 space-y-5">
     <div class="hero-grad text-white rounded-3xl p-6 shadow-xl text-center">
       <div class="w-14 h-14 mx-auto rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center mb-3"><i data-lucide="shield-check" class="w-8 h-8 text-amber-300"></i></div>
       <h1 class="text-2xl font-black">حسابك السحابي</h1>
-      <p class="text-xs sm:text-sm text-sky-100 mt-1.5">سجّل برقمك ورمز سري من 4 أرقام لحفظ قراءاتك بالسحابة ومشاركتها مع العيلة.</p>
+      <p class="text-xs sm:text-sm text-sky-100 mt-1.5 leading-relaxed">احفظ قراءاتك بالسحابة لتفتحها من أي جهاز وشارك رابطاً ثابتاً مع العيلة.</p>
     </div>
     <div class="bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+      <div class="space-y-2.5">
+        <p class="text-xs font-extrabold text-slate-700 dark:text-slate-300 text-center">دخول سريع بضغطة واحدة</p>
+        <div id="googleBtnWrap" class="flex justify-center min-h-[44px]"></div>
+        <button id="googleFallbackBtn" type="button" class="hidden w-full py-3 px-4 rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-sm font-extrabold flex items-center justify-center gap-2.5 shadow-xs">
+          <span class="font-black text-blue-600">G</span>
+          <span>المتابعة بحساب Google</span>
+        </button>
+      </div>
+      <div class="flex items-center gap-3"><div class="h-px bg-slate-200 dark:bg-slate-800 flex-1"></div><span class="text-xs font-bold text-slate-400">أو برقم الهاتف</span><div class="h-px bg-slate-200 dark:bg-slate-800 flex-1"></div></div>
       <form id="authForm" class="space-y-3.5">
         <div><label for="authPhone" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">رقم الهاتف</label><input id="authPhone" type="tel" inputmode="tel" required placeholder="مثلاً: 71036413" class="w-full px-3.5 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-base font-extrabold num" /></div>
         <div><label for="authPin" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">الرمز السري (PIN من 4 أرقام)</label><input id="authPin" type="password" inputmode="numeric" minlength="4" maxlength="8" required placeholder="••••" class="w-full px-3.5 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-base font-extrabold num tracking-widest" /></div>
@@ -120,13 +130,31 @@
   </div>
 
   <!-- ONBOARDING SETUP VIEW -->
-  <div id="setupView" class="hidden max-w-lg mx-auto px-4 pt-8 space-y-5">
-    <div class="hero-grad text-white rounded-3xl p-6 shadow-xl text-center">
-      <div class="w-16 h-16 mx-auto rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center mb-3"><i data-lucide="zap" class="w-9 h-9 text-amber-300"></i></div>
-      <h1 class="text-2xl font-black">جهّز عدادك الأول</h1>
-      <p class="text-xs sm:text-sm text-sky-100 mt-1.5 leading-relaxed">أدخل بيانات آخر وصل لمرة واحدة — وبعدها كل يوم بتحط رقم العداد فقط.</p>
+  <div id="setupView" class="hidden max-w-lg mx-auto px-4 pt-6 space-y-5">
+    <div class="hero-grad text-white rounded-3xl p-6 shadow-xl text-center space-y-3">
+      <div class="w-14 h-14 mx-auto rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center"><i data-lucide="zap" class="w-8 h-8 text-amber-300"></i></div>
+      <div>
+        <h1 class="text-2xl font-black">عداد الاشتراك</h1>
+        <p class="text-xs sm:text-sm text-sky-100 mt-1 leading-relaxed">تابع فاتورة الموتور يومياً في لبنان واعرف مصروفك قبل آخر الشهر.</p>
+      </div>
+      <div class="flex flex-wrap items-center justify-center gap-1.5 pt-1 text-[11px] font-bold">
+        <span class="px-2.5 py-1 rounded-full bg-white/15">📷 قراءة بالذكاء الاصطناعي</span>
+        <span class="px-2.5 py-1 rounded-full bg-white/15">👨‍👩‍👧 رابط ثابت للعيلة</span>
+        <span class="px-2.5 py-1 rounded-full bg-white/15">📊 مقارنة شهرية</span>
+      </div>
+    </div>
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 px-4 py-3 flex items-center justify-between gap-3 shadow-xs">
+      <div class="text-xs">
+        <p class="font-extrabold text-slate-800 dark:text-slate-100">عندك حساب سابق؟</p>
+        <p class="text-[11px] text-slate-500">سجّل دخولك بجوجل أو برقمك لاستعادة عداداتك</p>
+      </div>
+      <button id="setupOpenAuthBtn" type="button" class="px-3.5 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-sky-300 border border-blue-200 dark:border-blue-800 text-xs font-extrabold shrink-0">تسجيل الدخول</button>
     </div>
     <div class="bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+      <div class="text-center">
+        <h2 class="text-base font-extrabold">جهّز عدادك الأول</h2>
+        <p class="text-xs text-slate-500 mt-0.5">أدخل بيانات آخر وصل لمرة واحدة — وبعدها كل يوم بتسجل القراءة فقط.</p>
+      </div>
       <label for="receiptPhotoInput" class="cursor-pointer w-full py-3.5 px-4 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm shadow-sm flex items-center justify-center gap-2"><i data-lucide="camera" class="w-5 h-5"></i><span id="receiptScanText">📷 صوّر آخر وصل اشتراك (تعبئة تلقائية)</span></label>
       <input id="receiptPhotoInput" type="file" accept="image/*" class="hidden" />
       <div class="flex items-center gap-3"><div class="h-px bg-slate-200 dark:bg-slate-800 flex-1"></div><span class="text-xs font-bold text-slate-400">أو أدخل أرقام آخر وصل</span><div class="h-px bg-slate-200 dark:bg-slate-800 flex-1"></div></div>
@@ -152,47 +180,47 @@
 
   <!-- MAIN APP -->
   <div id="mainApp" class="hidden">
-    <header class="hero-grad text-white shadow-lg pb-5">
-      <div class="max-w-4xl mx-auto px-4 pt-3.5 space-y-3.5">
+    <header class="hero-grad text-white shadow-lg pb-6 rounded-b-[2rem]">
+      <div class="max-w-4xl mx-auto px-4 pt-4 space-y-4">
 
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
             <div class="w-9 h-9 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0"><i data-lucide="zap" class="w-5 h-5 text-amber-300"></i></div>
-            <div class="min-w-0">
-              <div class="flex items-center gap-1.5">
-                <select id="meterSwitcher" aria-label="اختر الاشتراك" class="bg-white/15 hover:bg-white/20 text-white font-extrabold text-sm rounded-xl px-2.5 py-1 outline-none border border-white/20 cursor-pointer max-w-[140px] sm:max-w-[240px] truncate"></select>
-                <button id="addMeterBtn" type="button" title="إضافة عداد جديد" class="p-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 shrink-0"><i data-lucide="plus" class="w-4 h-4"></i></button>
-              </div>
-              <div class="flex items-center gap-1.5 mt-0.5 text-[10px] text-sky-100/90">
-                <span id="hdrMonth" class="truncate">الشهر الحالي</span>
-                <span>•</span>
-                <span id="cloudBadge" class="font-bold text-emerald-300">حفظ محلي</span>
-              </div>
+            <div class="flex items-center gap-1.5 min-w-0">
+              <select id="meterSwitcher" aria-label="اختر الاشتراك" class="bg-white/15 hover:bg-white/25 text-white font-extrabold text-sm rounded-xl px-3 py-1.5 outline-none border border-white/20 cursor-pointer max-w-[160px] sm:max-w-[240px] truncate"></select>
+              <button id="addMeterBtn" type="button" title="إضافة عداد جديد" class="p-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 shrink-0"><i data-lucide="plus" class="w-4 h-4"></i></button>
             </div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <button id="accountBtn" type="button" title="الحساب والمزامنة" class="p-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20"><i data-lucide="user" class="w-4 h-4"></i></button>
+            <button id="accountBtn" type="button" title="الحساب والمزامنة" class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-xs font-bold"><i data-lucide="user" class="w-4 h-4"></i><span id="cloudBadge" class="hidden sm:inline text-emerald-300">حفظ محلي</span></button>
             <button id="themeToggleBtn" type="button" aria-label="تبديل الوضع الليلي" class="p-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20"><i data-lucide="moon" class="w-4 h-4"></i></button>
-            <button id="newMonthBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-extrabold bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-xs"><i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i><span>شهر جديد</span></button>
           </div>
         </div>
 
-        <div class="bg-white/12 backdrop-blur-sm border border-white/20 rounded-3xl p-4 sm:p-5 space-y-3.5">
-          <div class="flex items-center justify-between gap-2">
+        <div class="glass-card rounded-3xl p-4 sm:p-5 space-y-4 shadow-inner">
+          <div class="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+            <div class="flex items-center gap-2 text-xs text-sky-100 font-bold">
+              <i data-lucide="calendar" class="w-3.5 h-3.5 text-amber-300"></i>
+              <span id="hdrMonth">الشهر الحالي</span>
+            </div>
+            <button id="newMonthBtn" type="button" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-extrabold bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-xs"><i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i><span>إقفال / شهر جديد</span></button>
+          </div>
+
+          <div class="flex items-center justify-between gap-3 flex-wrap">
             <div>
-              <p class="text-xs font-bold text-sky-100">المجموع عليك حتى الآن</p>
+              <p class="text-xs font-bold text-sky-100/90">المجموع عليك حتى الآن</p>
               <div class="flex items-baseline gap-2.5 mt-0.5 flex-wrap">
-                <span id="kpiTotalUsd" class="text-4xl sm:text-5xl font-black text-amber-300 num">$0.00</span>
-                <span id="kpiTotalLbp" class="text-sm sm:text-base font-bold text-sky-100 num">0 ل.ل</span>
+                <span id="kpiTotalUsd" class="text-4xl sm:text-5xl font-black text-amber-300 num tracking-tight">$0.00</span>
+                <span id="kpiTotalLbp" class="text-sm sm:text-base font-bold text-white/90 num">0 ل.ل</span>
               </div>
             </div>
-            <div class="flex flex-col sm:flex-row items-end sm:items-center gap-1.5">
-              <button id="shareFamilyBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-400 hover:bg-emerald-300 text-slate-950 shadow-xs"><i data-lucide="share-2" class="w-3.5 h-3.5"></i><span>رابط العيلة (ثابت)</span></button>
-              <button id="copySummaryBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white/15 hover:bg-white/25 border border-white/20"><i data-lucide="copy" class="w-3.5 h-3.5"></i><span>نسخ واتساب</span></button>
+            <div class="flex items-center gap-1.5">
+              <button id="shareFamilyBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold bg-emerald-400 hover:bg-emerald-300 text-slate-950 shadow-xs"><i data-lucide="share-2" class="w-3.5 h-3.5"></i><span>رابط العيلة</span></button>
+              <button id="copySummaryBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white/15 hover:bg-white/25 border border-white/20"><i data-lucide="copy" class="w-3.5 h-3.5"></i><span>واتساب</span></button>
             </div>
           </div>
 
-          <div class="grid grid-cols-3 gap-2 text-center bg-slate-950/20 rounded-2xl p-2.5">
+          <div class="grid grid-cols-3 gap-2 text-center bg-slate-950/25 rounded-2xl p-3">
             <div><div class="text-[11px] text-sky-100/80 flex items-center justify-center gap-1"><span>السابق</span><button id="quickEditStartBtn" type="button" class="text-amber-300 underline text-[10px]">تعديل</button></div><div id="kpiStart" class="text-base sm:text-lg font-extrabold num mt-0.5">0</div></div>
             <div class="border-x border-white/15"><div class="text-[11px] text-sky-100/80">آخر قراءة</div><div id="kpiLatest" class="text-base sm:text-lg font-extrabold num mt-0.5">0</div></div>
             <div><div class="text-[11px] text-sky-100/80">الاستهلاك</div><div id="kpiKwh" class="text-base sm:text-lg font-extrabold text-amber-300 num mt-0.5">0 ك.و</div></div>
@@ -200,14 +228,14 @@
 
           <div id="budgetWrap" class="space-y-1.5">
             <div class="flex items-center justify-between text-[11px] sm:text-xs font-bold"><span id="budgetStatusText" class="text-sky-100">سقفك الشهري: $100</span><button id="editBudgetBtn" type="button" class="text-amber-200 hover:text-white underline">تعديل السقف</button></div>
-            <div class="w-full h-2 bg-slate-950/30 rounded-full overflow-hidden"><div id="budgetBar" class="h-full rounded-full bg-emerald-400 transition-all duration-300" style="width: 0%"></div></div>
+            <div class="w-full h-2.5 bg-slate-950/35 rounded-full overflow-hidden"><div id="budgetBar" class="h-full rounded-full bg-emerald-400 transition-all duration-300" style="width: 0%"></div></div>
           </div>
         </div>
 
         <div class="grid grid-cols-2 gap-3">
-          <label for="meterPhotoInput" class="cursor-pointer py-3.5 px-3 rounded-2xl bg-white text-blue-950 hover:bg-sky-50 font-extrabold text-sm shadow-md flex items-center justify-center gap-2"><i data-lucide="camera" class="w-5 h-5 text-blue-700 shrink-0"></i><span id="meterScanText" class="truncate">صوّر العداد</span></label>
+          <label for="meterPhotoInput" class="cursor-pointer py-3.5 px-3 rounded-2xl bg-white text-blue-950 hover:bg-sky-50 font-extrabold text-sm shadow-md flex items-center justify-center gap-2 transition-transform active:scale-[0.98]"><i data-lucide="camera" class="w-5 h-5 text-blue-700 shrink-0"></i><span id="meterScanText" class="truncate">صوّر العداد</span></label>
           <input id="meterPhotoInput" type="file" accept="image/*" class="hidden" />
-          <button id="openEntryModalBtn" type="button" class="py-3.5 px-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm shadow-md flex items-center justify-center gap-2"><i data-lucide="edit-3" class="w-5 h-5 shrink-0"></i><span>سجّل القراءة</span></button>
+          <button id="openEntryModalBtn" type="button" class="py-3.5 px-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm shadow-md flex items-center justify-center gap-2 transition-transform active:scale-[0.98]"><i data-lucide="edit-3" class="w-5 h-5 shrink-0"></i><span>سجّل القراءة</span></button>
         </div>
       </div>
     </header>
@@ -256,9 +284,9 @@
 
       <!-- TAB 1: DAILY -->
       <section id="tab-daily" class="space-y-4">
-        <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-xs border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div class="bg-white dark:bg-slate-900 rounded-3xl shadow-xs border border-slate-200 dark:border-slate-800 overflow-hidden">
           <div class="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between"><h3 class="text-sm sm:text-base font-extrabold">سجل القراءات اليومية</h3><button id="clearReadingsBtn" type="button" class="hidden text-xs font-bold text-rose-600 hover:bg-rose-50 px-2.5 py-1 rounded-lg">مسح السجل</button></div>
-          <div class="overflow-x-auto"><table class="w-full text-right text-xs sm:text-sm"><thead class="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-800"><tr><th class="py-3 px-3">التاريخ</th><th class="py-3 px-3">العداد</th><th class="py-3 px-3">اليوم</th><th class="py-3 px-3">كلفة اليوم</th><th class="py-3 px-3">المجموع</th><th class="py-3 px-3 text-center">حذف</th></tr></thead><tbody id="readingsBody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody></table></div>
+          <div class="overflow-x-auto"><table class="w-full text-right text-xs sm:text-sm"><thead class="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-800"><tr><th class="py-3 px-2.5 sm:px-3">التاريخ</th><th class="py-3 px-2 sm:px-3">العداد</th><th class="py-3 px-2 sm:px-3">اليوم</th><th class="py-3 px-2 sm:px-3 hidden sm:table-cell">كلفة اليوم</th><th class="py-3 px-2 sm:px-3">المجموع</th><th class="py-3 px-2 text-center">حذف</th></tr></thead><tbody id="readingsBody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody></table></div>
           <div id="tableEmpty" class="p-7 text-center text-sm font-bold text-slate-500">لا توجد قراءات مسجلة لهذا الشهر بعد</div>
         </div>
 
@@ -313,6 +341,13 @@
           </form>
         </div>
       </section>
+      <footer class="pt-3 pb-2 text-center text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center justify-center gap-3">
+        <span>عداد الاشتراك © 2026</span>
+        <span>•</span>
+        <button id="aboutBtn" type="button" class="hover:text-slate-800 dark:hover:text-slate-200 underline">عن التطبيق</button>
+        <span>•</span>
+        <button id="privacyBtn" type="button" class="hover:text-slate-800 dark:hover:text-slate-200 underline">سياسة الخصوصية</button>
+      </footer>
     </main>
   </div>
 

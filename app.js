@@ -1,5 +1,6 @@
 (function () {
   const API_URL = 'https://kahrabakv.abdullahjaber1452003.workers.dev';
+  const GOOGLE_CLIENT_ID = ''; // ضع هنا Google OAuth Client ID عند تفعيل تسجيل الدخول بجوجل
   const MINISTRY_REF_RATE = 0.58;
 
   const STORAGE_KEY = 'lb_kahraba_app_v3';
@@ -90,12 +91,14 @@
     }
   }
 
-  function openModal({ title, bodyHtml, confirmLabel = 'تأكيد', confirmClass = 'bg-blue-700 hover:bg-blue-800', onConfirm }) {
+  function openModal({ title, bodyHtml, confirmLabel = 'تأكيد', confirmClass = 'bg-blue-700 hover:bg-blue-800', hideCancel = false, onConfirm }) {
     document.getElementById('modalTitle').textContent = title;
     document.getElementById('modalBody').innerHTML = bodyHtml;
     const b = document.getElementById('modalConfirmBtn');
+    const c = document.getElementById('modalCancelBtn');
+    if (c) c.classList.toggle('hidden', !!hideCancel);
     b.textContent = confirmLabel;
-    b.className = `px-4 py-2 rounded-xl text-sm font-bold text-white ${confirmClass}`;
+    b.className = `px-4 py-2.5 rounded-xl text-sm font-bold text-white ${confirmClass}`;
     modalCb = onConfirm;
     document.getElementById('modalBackdrop').classList.remove('hidden');
     document.getElementById('modalBackdrop').classList.add('flex');
@@ -358,12 +361,12 @@
     document.getElementById('clearReadingsBtn').classList.toggle('hidden', sum.rows.length === 0);
     tbody.innerHTML = [...sum.rows].reverse().map(r => `
       <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-        <td class="py-3 px-3"><div class="font-bold num">${fmtDate(r.date)}</div>${r.note ? `<div class="text-[11px] text-slate-400">${esc(r.note)}</div>` : ''}</td>
-        <td class="py-3 px-3 font-extrabold num">${fmtNum(r.meter)}</td>
-        <td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg text-xs font-bold bg-sky-50 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 num">+${fmtNum(r.dailyKwh)} ك.و</span></td>
-        <td class="py-3 px-3 font-bold num">${fmtUsd(r.dailyUsd)}</td>
-        <td class="py-3 px-3 font-extrabold text-blue-800 dark:text-sky-400 num">${fmtUsd(r.cumBillUsd)}</td>
-        <td class="py-3 px-3 text-center"><button type="button" data-del="${r.id}" class="del-btn p-1.5 rounded-lg text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-4 h-4"></i></button></td>
+        <td class="py-3 px-2.5 sm:px-3"><div class="font-bold num">${fmtDate(r.date)}</div>${r.note ? `<div class="text-[11px] text-slate-400">${esc(r.note)}</div>` : ''}</td>
+        <td class="py-3 px-2 sm:px-3 font-extrabold num">${fmtNum(r.meter)}</td>
+        <td class="py-3 px-2 sm:px-3"><span class="px-2 py-0.5 rounded-lg text-xs font-bold bg-sky-50 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 num">+${fmtNum(r.dailyKwh)} ك.و</span></td>
+        <td class="py-3 px-2 sm:px-3 hidden sm:table-cell font-bold num">${fmtUsd(r.dailyUsd)}</td>
+        <td class="py-3 px-2 sm:px-3 font-extrabold text-blue-800 dark:text-sky-400 num">${fmtUsd(r.cumBillUsd)}</td>
+        <td class="py-3 px-2 text-center"><button type="button" data-del="${r.id}" class="del-btn p-1.5 rounded-lg text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-4 h-4"></i></button></td>
       </tr>`).join('');
 
     document.getElementById('setTitle').value = s.title;
@@ -492,15 +495,71 @@
     if (appData && appData.meters.length) { showScreen('mainApp'); renderApp(); } else showScreen('setup');
   });
 
+  const setupAuthBtn = document.getElementById('setupOpenAuthBtn');
+  if (setupAuthBtn) setupAuthBtn.addEventListener('click', () => { initGoogleSignIn(); showScreen('auth'); });
+
+  async function handleGoogleCredential(response) {
+    if (!response || !response.credential) return;
+    showToast('جاري تسجيل الدخول بحساب Google...', 'info');
+    try {
+      const existingLocal = loadAppData();
+      const res = await fetch(`${API_URL}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: response.credential, initialData: existingLocal })
+      });
+      const json = await res.json();
+      if (!json.ok) { showToast(json.error || 'تعذّر الدخول بحساب Google', 'error'); return; }
+      saveAuth({ token: json.token, shareId: json.shareId, email: json.email, name: json.name });
+      if (json.data && Array.isArray(json.data.meters) && json.data.meters.length) {
+        appData = json.data; saveLocalOnly(); showScreen('mainApp'); renderApp();
+      } else if (existingLocal) {
+        appData = existingLocal; showScreen('mainApp'); renderApp(); await syncToCloud();
+      } else { showScreen('setup'); }
+      setCloudBadge('محفوظ بالسحابة ✓');
+      showToast(json.isNew ? 'تم إنشاء حسابك بحساب Google ✓' : 'أهلاً بك! تم استعادة بياناتك ✓', 'success');
+    } catch (e) { showToast('تعذّر الاتصال بالسحابة', 'error'); }
+  }
+
+  function initGoogleSignIn() {
+    const wrap = document.getElementById('googleBtnWrap');
+    const fb = document.getElementById('googleFallbackBtn');
+    if (!wrap || !fb) return;
+    if (!GOOGLE_CLIENT_ID || !window.google || !window.google.accounts) {
+      wrap.classList.add('hidden');
+      fb.classList.remove('hidden');
+      return;
+    }
+    wrap.classList.remove('hidden');
+    fb.classList.add('hidden');
+    if (!wrap.dataset.ready) {
+      window.google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: handleGoogleCredential });
+      window.google.accounts.id.renderButton(wrap, { theme: 'outline', size: 'large', width: 280, text: 'continue_with', shape: 'pill', locale: 'ar' });
+      wrap.dataset.ready = '1';
+    }
+  }
+
+  const gFallback = document.getElementById('googleFallbackBtn');
+  if (gFallback) gFallback.addEventListener('click', () => {
+    if (!GOOGLE_CLIENT_ID) {
+      openModal({
+        title: 'تفعيل الدخول بحساب Google',
+        bodyHtml: '<p class="mb-2">لتفعيل زر Google، أنشئ <b>OAuth Client ID</b> مجاني من Google Cloud Console ثم ضعه في <code class="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 rounded">GOOGLE_CLIENT_ID</code> داخل ملف <code class="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 rounded">app.js</code>.</p><p class="text-xs text-slate-500">يمكنك حالياً استخدام رقم الهاتف + PIN بشكل فوري.</p>',
+        confirmLabel: 'حسناً', hideCancel: true
+      });
+    } else { initGoogleSignIn(); }
+  });
+
   document.getElementById('accountBtn').addEventListener('click', () => {
     if (authSession && authSession.token) {
+      const label = authSession.email ? `البريد: <b class="num">${esc(authSession.email)}</b>` : `الرقم: <b class="num">${esc(authSession.phone || '')}</b>`;
       openModal({
         title: 'حسابك السحابي',
-        bodyHtml: `<p class="mb-2">مسجّل بالرقم: <b class="num">${esc(authSession.phone)}</b></p><p class="text-xs text-slate-500">جميع عداداتك وقراءاتك محفوظة تلقائياً في السحابة.</p>`,
+        bodyHtml: `<p class="mb-2">مسجّل بـ ${label}</p><p class="text-xs text-slate-500">جميع عداداتك وقراءاتك محفوظة تلقائياً في السحابة.</p>`,
         confirmLabel: 'تسجيل الخروج', confirmClass: 'bg-rose-600 hover:bg-rose-700',
         onConfirm: () => { saveAuth(null); setCloudBadge('حفظ محلي'); }
       });
-    } else { showScreen('auth'); }
+    } else { initGoogleSignIn(); showScreen('auth'); }
   });
 
   document.getElementById('themeToggleBtn').addEventListener('click', () => {
@@ -675,6 +734,24 @@
     const r = new FileReader();
     r.onload = () => { try { const p = JSON.parse(r.result); if (!p || !Array.isArray(p.meters)) throw new Error(); appData = p; renderApp(); syncToCloud(); showToast('تمت استعادة البيانات', 'success'); } catch (err) { showToast('ملف غير صالح', 'error'); } e.target.value = ''; };
     r.readAsText(f);
+  });
+
+  const aboutBtn = document.getElementById('aboutBtn');
+  if (aboutBtn) aboutBtn.addEventListener('click', () => {
+    openModal({
+      title: 'عن تطبيق عداد الاشتراك',
+      bodyHtml: '<p class="mb-2">تطبيق مجاني لمساعدة العائلات في لبنان على متابعة استهلاك عداد اشتراك الكهرباء يومياً، قراءة العداد بالذكاء الاصطناعي، ومقارنة الفاتورة بتسعيرة وزارة الطاقة والأشهر السابقة.</p><p class="text-xs text-slate-500">يمكنك مشاركة رابط ثابت مع العيلة لمتابعة الفاتورة بدون تسجيل دخول.</p>',
+      confirmLabel: 'إغلاق', hideCancel: true
+    });
+  });
+
+  const privacyBtn = document.getElementById('privacyBtn');
+  if (privacyBtn) privacyBtn.addEventListener('click', () => {
+    openModal({
+      title: 'سياسة الخصوصية',
+      bodyHtml: '<p class="mb-2">يحفظ التطبيق قراءات العداد على جهازك محلياً، وعند تسجيل الدخول تُحفظ بياناتك بشكل مشفّر في السحابة لتتمكن من فتحها من أي جهاز ومشاركة رابط القراءة مع عائلتك.</p><p class="text-xs text-slate-500">صور العداد تُستخدم فقط لاستخراج الرقم لحظياً ولا يتم تخزينها على خوادمنا.</p>',
+      confirmLabel: 'موافق', hideCancel: true
+    });
   });
 
   document.getElementById('modalCloseBtn').addEventListener('click', closeModal);
