@@ -26,9 +26,13 @@
     input[type="number"]::-webkit-inner-spin-button,
     input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
     input[type="number"] { -moz-appearance: textfield; }
+    .bnav-active { color: #0e448a; }
+    .dark .bnav-active { color: #38bdf8; }
+    .bnav-inactive { color: #64748b; }
+    .dark .bnav-inactive { color: #94a3b8; }
   </style>
 </head>
-<body class="min-h-screen pb-16 bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
+<body class="min-h-screen pb-28 bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
 
   <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden items-center gap-2 px-4 py-3 rounded-2xl shadow-xl text-sm font-bold text-white bg-slate-900 max-w-[92vw]">
     <span id="toastIcon"></span><span id="toastText"></span>
@@ -206,17 +210,30 @@
             <button id="newMonthBtn" type="button" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-extrabold bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-xs"><i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i><span>إقفال / شهر جديد</span></button>
           </div>
 
-          <div class="flex items-center justify-between gap-3 flex-wrap">
-            <div>
-              <p class="text-xs font-bold text-sky-100/90">المجموع عليك حتى الآن</p>
-              <div class="flex items-baseline gap-2.5 mt-0.5 flex-wrap">
+          <div class="flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <p class="text-xs font-bold text-sky-100/90">الإنفاق الحالي</p>
+              <div class="flex items-baseline gap-2 mt-0.5 flex-wrap">
                 <span id="kpiTotalUsd" class="text-4xl sm:text-5xl font-black text-amber-300 num tracking-tight">$0.00</span>
-                <span id="kpiTotalLbp" class="text-sm sm:text-base font-bold text-white/90 num">0 ل.ل</span>
+                <span id="kpiTotalLbp" class="text-xs sm:text-sm font-bold text-white/90 num">0 ل.ل</span>
+              </div>
+              <div class="flex items-center gap-1.5 mt-2.5">
+                <button id="shareFamilyBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold bg-emerald-400 hover:bg-emerald-300 text-slate-950 shadow-xs"><i data-lucide="share-2" class="w-3.5 h-3.5"></i><span>رابط العيلة</span></button>
+                <button id="copySummaryBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-white/15 hover:bg-white/25 border border-white/20"><i data-lucide="copy" class="w-3.5 h-3.5"></i><span>واتساب</span></button>
               </div>
             </div>
-            <div class="flex items-center gap-1.5">
-              <button id="shareFamilyBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold bg-emerald-400 hover:bg-emerald-300 text-slate-950 shadow-xs"><i data-lucide="share-2" class="w-3.5 h-3.5"></i><span>رابط العيلة</span></button>
-              <button id="copySummaryBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white/15 hover:bg-white/25 border border-white/20"><i data-lucide="copy" class="w-3.5 h-3.5"></i><span>واتساب</span></button>
+            <div class="flex flex-col items-center shrink-0">
+              <div class="relative w-20 h-20 flex items-center justify-center">
+                <svg class="w-20 h-20 -rotate-90" viewBox="0 0 80 80">
+                  <circle cx="40" cy="40" r="33" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="7" />
+                  <circle id="budgetRingCircle" cx="40" cy="40" r="33" fill="none" stroke="#34d399" stroke-width="7" stroke-linecap="round" stroke-dasharray="207.35" stroke-dashoffset="207.35" class="transition-all duration-500" />
+                </svg>
+                <div class="absolute inset-0 flex flex-col items-center justify-center">
+                  <span id="budgetRingPct" class="text-base font-black num leading-none">0%</span>
+                  <span class="text-[9px] text-sky-100/80 mt-0.5">من السقف</span>
+                </div>
+              </div>
+              <button id="editBudgetBtn" type="button" class="text-[10px] font-bold text-amber-200 hover:text-white underline mt-1">تعديل السقف</button>
             </div>
           </div>
 
@@ -226,16 +243,16 @@
             <div><div class="text-[11px] text-sky-100/80">الاستهلاك</div><div id="kpiKwh" class="text-base sm:text-lg font-extrabold text-amber-300 num mt-0.5">0 ك.و</div></div>
           </div>
 
-          <div id="budgetWrap" class="space-y-1.5">
-            <div class="flex items-center justify-between text-[11px] sm:text-xs font-bold"><span id="budgetStatusText" class="text-sky-100">سقفك الشهري: $100</span><button id="editBudgetBtn" type="button" class="text-amber-200 hover:text-white underline">تعديل السقف</button></div>
-            <div class="w-full h-2.5 bg-slate-950/35 rounded-full overflow-hidden"><div id="budgetBar" class="h-full rounded-full bg-emerald-400 transition-all duration-300" style="width: 0%"></div></div>
+          <div id="budgetWrap" class="space-y-1">
+            <div class="flex items-center justify-between text-[11px] font-bold"><span id="budgetStatusText" class="text-sky-100">سقفك الشهري: $100</span></div>
+            <div class="w-full h-1.5 bg-slate-950/35 rounded-full overflow-hidden"><div id="budgetBar" class="h-full rounded-full bg-emerald-400 transition-all duration-300" style="width: 0%"></div></div>
           </div>
         </div>
 
         <div class="grid grid-cols-2 gap-3">
-          <label for="meterPhotoInput" class="cursor-pointer py-3.5 px-3 rounded-2xl bg-white text-blue-950 hover:bg-sky-50 font-extrabold text-sm shadow-md flex items-center justify-center gap-2 transition-transform active:scale-[0.98]"><i data-lucide="camera" class="w-5 h-5 text-blue-700 shrink-0"></i><span id="meterScanText" class="truncate">صوّر العداد</span></label>
+          <label for="meterPhotoInput" class="cursor-pointer py-3 px-3 rounded-2xl bg-white text-blue-950 hover:bg-sky-50 font-extrabold text-sm shadow-md flex items-center justify-center gap-2 transition-transform active:scale-[0.98]"><i data-lucide="camera" class="w-5 h-5 text-blue-700 shrink-0"></i><span id="meterScanText" class="truncate">صوّر العداد</span></label>
           <input id="meterPhotoInput" type="file" accept="image/*" class="hidden" />
-          <button id="openEntryModalBtn" type="button" class="py-3.5 px-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm shadow-md flex items-center justify-center gap-2 transition-transform active:scale-[0.98]"><i data-lucide="edit-3" class="w-5 h-5 shrink-0"></i><span>سجّل القراءة</span></button>
+          <button id="openEntryModalBtn" type="button" class="py-3 px-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm shadow-md flex items-center justify-center gap-2 transition-transform active:scale-[0.98]"><i data-lucide="edit-3" class="w-5 h-5 shrink-0"></i><span>سجّل القراءة</span></button>
         </div>
       </div>
     </header>
@@ -271,41 +288,96 @@
         <a href="https://wa.me/96171036413" target="_blank" rel="noopener" class="px-3 py-2 rounded-xl bg-slate-900 dark:bg-amber-400 text-white dark:text-slate-950 text-xs font-extrabold shrink-0">تواصل معنا</a>
       </div>
 
-      <div id="ministryBanner" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div class="flex items-center gap-2"><i data-lucide="scale" class="w-4 h-4 text-blue-700 dark:text-sky-400 shrink-0"></i><span id="ministryText" class="font-bold text-slate-700 dark:text-slate-200">مقارنة بتسعيرة وزارة الطاقة...</span></div>
-        <span class="text-[11px] font-bold text-slate-500 dark:text-slate-400 num">الكيلو: <b id="badgeRate" class="text-slate-900 dark:text-white">$0.65</b> | ثابت: <b id="badgeFee" class="text-slate-900 dark:text-white">$6.00</b></span>
+      <div id="smartAlertBanner" class="hidden bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-2xl px-4 py-3 flex items-center gap-2.5 text-xs shadow-xs">
+        <span class="text-base shrink-0">⚡</span>
+        <span id="smartAlertText" class="font-bold text-rose-800 dark:text-rose-200 leading-relaxed"></span>
       </div>
 
-      <nav class="bg-white dark:bg-slate-900 p-1.5 rounded-2xl shadow-xs border border-slate-200 dark:border-slate-800 flex items-center gap-1.5">
-        <button type="button" data-tab="daily" class="tab-btn tab-active flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold">السجل والتحليل</button>
-        <button type="button" data-tab="archive" class="tab-btn tab-inactive flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold">الأرشيف والمقارنة</button>
-        <button type="button" data-tab="settings" class="tab-btn tab-inactive flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold">الإعدادات</button>
-      </nav>
-
-      <!-- TAB 1: DAILY -->
+      <!-- TAB 1: HOME (BENTO GRID + DAILY READINGS) -->
       <section id="tab-daily" class="space-y-4">
+        <div class="grid grid-cols-2 gap-3">
+          <div class="bg-white dark:bg-slate-900 rounded-3xl p-3.5 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between gap-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-bold text-slate-500 dark:text-slate-400">المسموح اليوم</span>
+              <span class="w-7 h-7 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center"><i data-lucide="target" class="w-4 h-4"></i></span>
+            </div>
+            <div>
+              <p id="bentoAllowedKwh" class="text-lg sm:text-xl font-black text-emerald-700 dark:text-emerald-400 num">0.0 ك.و</p>
+              <p id="bentoAllowedSub" class="text-[10px] font-semibold text-slate-500 mt-0.5">للالتزام بسقفك الشهري</p>
+            </div>
+            <div class="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden"><div id="bentoAllowedBar" class="h-full rounded-full bg-emerald-500 transition-all duration-300" style="width: 60%"></div></div>
+          </div>
+
+          <div class="bg-white dark:bg-slate-900 rounded-3xl p-3.5 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between gap-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-bold text-slate-500 dark:text-slate-400">المعدل اليومي</span>
+              <span class="w-7 h-7 rounded-xl bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-400 flex items-center justify-center"><i data-lucide="gauge" class="w-4 h-4"></i></span>
+            </div>
+            <div>
+              <p id="statAvgKwh" class="text-lg sm:text-xl font-black text-slate-900 dark:text-white num">0.0 ك.و</p>
+              <p id="statAvgUsd" class="text-[11px] font-bold text-blue-700 dark:text-sky-400 num mt-0.5">$0.00 / يوم</p>
+            </div>
+            <div class="text-[10px] text-slate-400 font-semibold">متوسط استهلاكك الفعلي</div>
+          </div>
+
+          <div class="bg-white dark:bg-slate-900 rounded-3xl p-3.5 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between gap-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-bold text-slate-500 dark:text-slate-400">توقع 30 يوماً</span>
+              <span class="w-7 h-7 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 flex items-center justify-center"><i data-lucide="trending-up" class="w-4 h-4"></i></span>
+            </div>
+            <div>
+              <p id="statForecastUsd" class="text-lg sm:text-xl font-black text-amber-700 dark:text-amber-300 num">$0.00</p>
+              <p id="statForecastKwh" class="text-[11px] font-bold text-slate-500 num mt-0.5">~0 ك.و</p>
+            </div>
+            <div class="text-[10px] text-slate-400 font-semibold">بناءً على معدلك الحالي</div>
+          </div>
+
+          <button id="openApplianceCalcBtn" type="button" class="text-right bg-white dark:bg-slate-900 hover:border-violet-400 rounded-3xl p-3.5 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between gap-2 transition-colors">
+            <div class="flex items-center justify-between w-full">
+              <span class="text-[11px] font-bold text-slate-500 dark:text-slate-400">حاسبة الأجهزة</span>
+              <span class="w-7 h-7 rounded-xl bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-400 flex items-center justify-center"><i data-lucide="calculator" class="w-4 h-4"></i></span>
+            </div>
+            <div>
+              <p class="text-sm font-black text-slate-900 dark:text-white">كم يكلّف كل جهاز؟</p>
+              <p class="text-[10px] font-semibold text-violet-700 dark:text-violet-400 mt-0.5">سخان • مكيف • غسالة ◂</p>
+            </div>
+            <div class="flex items-center gap-1.5 text-slate-400"><i data-lucide="flame" class="w-3.5 h-3.5"></i><i data-lucide="wind" class="w-3.5 h-3.5"></i><i data-lucide="plug-zap" class="w-3.5 h-3.5"></i></div>
+          </button>
+        </div>
+
         <div class="bg-white dark:bg-slate-900 rounded-3xl shadow-xs border border-slate-200 dark:border-slate-800 overflow-hidden">
           <div class="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between"><h3 class="text-sm sm:text-base font-extrabold">سجل القراءات اليومية</h3><button id="clearReadingsBtn" type="button" class="hidden text-xs font-bold text-rose-600 hover:bg-rose-50 px-2.5 py-1 rounded-lg">مسح السجل</button></div>
           <div class="overflow-x-auto"><table class="w-full text-right text-xs sm:text-sm"><thead class="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-800"><tr><th class="py-3 px-2.5 sm:px-3">التاريخ</th><th class="py-3 px-2 sm:px-3">العداد</th><th class="py-3 px-2 sm:px-3">اليوم</th><th class="py-3 px-2 sm:px-3 hidden sm:table-cell">كلفة اليوم</th><th class="py-3 px-2 sm:px-3">المجموع</th><th class="py-3 px-2 text-center">حذف</th></tr></thead><tbody id="readingsBody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody></table></div>
           <div id="tableEmpty" class="p-7 text-center text-sm font-bold text-slate-500">لا توجد قراءات مسجلة لهذا الشهر بعد</div>
         </div>
+      </section>
 
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div class="lg:col-span-5 bg-white dark:bg-slate-900 rounded-2xl shadow-xs border border-slate-200 dark:border-slate-800 p-4 space-y-3">
-            <h3 class="text-sm font-extrabold">المعدل وتوقع آخر الشهر</h3>
-            <div class="grid grid-cols-2 gap-2.5">
-              <div class="bg-slate-50 dark:bg-slate-800/70 rounded-xl p-3 border border-slate-100 dark:border-slate-800"><p class="text-[11px] font-semibold text-slate-500">المعدل اليومي</p><p id="statAvgKwh" class="text-base font-extrabold num mt-0.5">0.0 ك.و</p><p id="statAvgUsd" class="text-[11px] font-semibold text-blue-700 dark:text-sky-400 num">$0.00 / يوم</p></div>
-              <div class="bg-amber-50 dark:bg-amber-950/30 rounded-xl p-3 border border-amber-200/70 dark:border-amber-900"><p class="text-[11px] font-semibold text-amber-900 dark:text-amber-300">توقع 30 يوم</p><p id="statForecastUsd" class="text-base font-extrabold text-amber-950 dark:text-amber-200 num mt-0.5">$0.00</p><p id="statForecastKwh" class="text-[11px] font-semibold text-amber-800 dark:text-amber-400 num">~0 ك.و</p></div>
-            </div>
-            <div class="text-xs text-slate-600 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
-              <div class="flex justify-between"><span>الفرق (حالي − سابق):</span><strong id="calcDiff" class="num text-slate-900 dark:text-white">0 ك.و</strong></div>
-              <div class="flex justify-between"><span>كلفة الاستهلاك:</span><strong id="calcKwhCost" class="num text-slate-900 dark:text-white">$0.00</strong></div>
-              <div class="flex justify-between"><span>رسم الاشتراك الثابت:</span><strong id="calcFee" class="num text-slate-900 dark:text-white">$0.00</strong></div>
-            </div>
+      <!-- TAB 2: ANALYTICS & SAVINGS -->
+      <section id="tab-analytics" class="hidden space-y-4">
+        <div id="ministryBanner" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 flex flex-wrap items-center justify-between gap-2 text-xs shadow-xs">
+          <div class="flex items-center gap-2"><i data-lucide="scale" class="w-4 h-4 text-blue-700 dark:text-sky-400 shrink-0"></i><span id="ministryText" class="font-bold text-slate-700 dark:text-slate-200">مقارنة بتسعيرة وزارة الطاقة...</span></div>
+          <span class="text-[11px] font-bold text-slate-500 dark:text-slate-400 num">الكيلو: <b id="badgeRate" class="text-slate-900 dark:text-white">$0.65</b> | ثابت: <b id="badgeFee" class="text-slate-900 dark:text-white">$6.00</b></span>
+        </div>
+
+        <div id="solarInsightBox" class="bg-gradient-to-l from-emerald-50 to-white dark:from-emerald-950/30 dark:to-slate-900 border border-emerald-200 dark:border-emerald-800/60 rounded-3xl p-4 flex items-start gap-3 shadow-xs">
+          <div class="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0"><i data-lucide="sun" class="w-5 h-5"></i></div>
+          <div class="text-xs space-y-1">
+            <p class="font-extrabold text-emerald-950 dark:text-emerald-200">تحليل التوفير السنوي</p>
+            <p id="solarInsightText" class="text-slate-600 dark:text-slate-300 leading-relaxed">سجّل بضع قراءات لنحسب لك مصروفك السنوي وإمكانية التوفير بالطاقة الشمسية.</p>
           </div>
-          <div class="lg:col-span-7 bg-white dark:bg-slate-900 rounded-2xl shadow-xs border border-slate-200 dark:border-slate-800 p-4">
-            <h3 class="text-sm font-extrabold mb-3">الاستهلاك اليومي (ك.واط)</h3>
-            <div class="relative h-52 w-full"><canvas id="consumptionChart"></canvas><div id="chartEmpty" class="absolute inset-0 flex items-center justify-center bg-slate-50/80 dark:bg-slate-800/60 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-500">اضغط «سجّل القراءة» ليظهر الرسم البياني</div></div>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 rounded-3xl shadow-xs border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+          <h3 class="text-sm font-extrabold">الاستهلاك اليومي (ك.واط)</h3>
+          <div class="relative h-52 w-full"><canvas id="consumptionChart"></canvas><div id="chartEmpty" class="absolute inset-0 flex items-center justify-center bg-slate-50/80 dark:bg-slate-800/60 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-500">اضغط «سجّل القراءة» ليظهر الرسم البياني</div></div>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 rounded-3xl shadow-xs border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
+          <h3 class="text-sm font-extrabold">تفصيل الفاتورة الحالية</h3>
+          <div class="text-xs text-slate-600 dark:text-slate-400 space-y-2">
+            <div class="flex justify-between"><span>الفرق (حالي − سابق):</span><strong id="calcDiff" class="num text-slate-900 dark:text-white">0 ك.و</strong></div>
+            <div class="flex justify-between"><span>كلفة الاستهلاك:</span><strong id="calcKwhCost" class="num text-slate-900 dark:text-white">$0.00</strong></div>
+            <div class="flex justify-between"><span>رسم الاشتراك الثابت:</span><strong id="calcFee" class="num text-slate-900 dark:text-white">$0.00</strong></div>
           </div>
         </div>
       </section>
@@ -349,6 +421,19 @@
         <button id="privacyBtn" type="button" class="hover:text-slate-800 dark:hover:text-slate-200 underline">سياسة الخصوصية</button>
       </footer>
     </main>
+
+    <!-- Fixed iOS-Style Bottom Navigation Bar -->
+    <nav id="bottomNav" class="fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
+      <div class="max-w-lg mx-auto grid grid-cols-5 items-center text-center">
+        <button type="button" data-tab="daily" class="tab-btn bnav-active flex flex-col items-center gap-0.5 py-1 text-[10px] font-extrabold"><i data-lucide="home" class="w-5 h-5"></i><span>الرئيسية</span></button>
+        <button type="button" data-tab="analytics" class="tab-btn bnav-inactive flex flex-col items-center gap-0.5 py-1 text-[10px] font-bold"><i data-lucide="bar-chart-2" class="w-5 h-5"></i><span>التحليلات</span></button>
+        <div class="flex justify-center">
+          <button id="centerQuickBtn" type="button" title="صوّر أو سجّل" class="-mt-6 w-13 h-13 p-3.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-lg border-4 border-slate-100 dark:border-slate-950 flex items-center justify-center transition-transform active:scale-95"><i data-lucide="camera" class="w-6 h-6"></i></button>
+        </div>
+        <button type="button" data-tab="archive" class="tab-btn bnav-inactive flex flex-col items-center gap-0.5 py-1 text-[10px] font-bold"><i data-lucide="receipt" class="w-5 h-5"></i><span>الفواتير</span></button>
+        <button type="button" data-tab="settings" class="tab-btn bnav-inactive flex flex-col items-center gap-0.5 py-1 text-[10px] font-bold"><i data-lucide="settings" class="w-5 h-5"></i><span>الإعدادات</span></button>
+      </div>
+    </nav>
   </div>
 
   <script src="./app.js"></script>

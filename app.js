@@ -331,15 +331,54 @@
       } else { cmpPill.classList.add('hidden'); }
     } else { cmpPill.classList.add('hidden'); }
 
-    // Budget bar
+    // Budget bar + Circular Ring Gauge + Daily Budget Pace
     const budget = Number(s.budgetUsd) || 0, bBar = document.getElementById('budgetBar'), bTxt = document.getElementById('budgetStatusText');
+    const ringEl = document.getElementById('budgetRingCircle'), ringPct = document.getElementById('budgetRingPct');
+    const alwKwh = document.getElementById('bentoAllowedKwh'), alwSub = document.getElementById('bentoAllowedSub'), alwBar = document.getElementById('bentoAllowedBar');
     if (budget > 0) {
       const pct = Math.min(100, Math.round((sum.totalUsd / budget) * 100)), rem = budget - sum.totalUsd;
       bBar.style.width = pct + '%';
+      if (ringEl && ringPct) {
+        ringPct.textContent = pct + '%';
+        ringEl.setAttribute('stroke-dashoffset', (207.35 - (207.35 * pct / 100)).toFixed(2));
+        ringEl.setAttribute('stroke', pct >= 100 ? '#fb7185' : pct >= 75 ? '#fcd34d' : '#34d399');
+      }
       if (pct >= 100) { bBar.className = 'h-full rounded-full bg-rose-400'; bTxt.innerHTML = `⚠️ تجاوزت السقف (<span class="num">${fmtUsd(budget)}</span>) بـ <span class="num">${fmtUsd(Math.abs(rem))}</span>`; }
       else if (pct >= 75) { bBar.className = 'h-full rounded-full bg-amber-300'; bTxt.innerHTML = `وصلت <span class="num">${pct}%</span> • بقي <span class="num">${fmtUsd(rem)}</span>`; }
       else { bBar.className = 'h-full rounded-full bg-emerald-400'; bTxt.innerHTML = `بقي <span class="num">${fmtUsd(rem)}</span> على سقفك (<span class="num">${fmtUsd(budget)}</span>)`; }
-    } else { bTxt.textContent = 'لم تحدد سقفاً شهرياً'; bBar.style.width = '0%'; }
+      if (alwKwh && alwSub && alwBar) {
+        const now = new Date(), dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+        const remDays = Math.max(1, dim - now.getDate() + 1);
+        const rate = Number(s.kwhPrice) || 0.65;
+        if (rem <= 0) {
+          alwKwh.textContent = '0 ك.و'; alwKwh.className = 'text-lg sm:text-xl font-black text-rose-600 dark:text-rose-400 num';
+          alwSub.textContent = 'تجاوزت السقف الشهري'; alwBar.style.width = '100%'; alwBar.className = 'h-full rounded-full bg-rose-500';
+        } else {
+          const dailyAllowed = rem / remDays / rate;
+          alwKwh.textContent = `${dailyAllowed.toFixed(1)} ك.و`; alwKwh.className = 'text-lg sm:text-xl font-black text-emerald-700 dark:text-emerald-400 num';
+          alwSub.textContent = `لـ ${remDays} يوم متبقي بالشهر`;
+          const pacePct = sum.avgKwh > 0 ? Math.min(100, Math.round((sum.avgKwh / Math.max(0.1, dailyAllowed)) * 100)) : 50;
+          alwBar.style.width = pacePct + '%'; alwBar.className = `h-full rounded-full ${pacePct > 100 ? 'bg-amber-400' : 'bg-emerald-500'}`;
+        }
+      }
+    } else { bTxt.textContent = 'لم تحدد سقفاً شهرياً'; bBar.style.width = '0%'; if (ringPct) ringPct.textContent = '—'; }
+
+    // Smart Spike Alert (>= 30% above average)
+    const alertEl = document.getElementById('smartAlertBanner'), alertTxt = document.getElementById('smartAlertText');
+    if (alertEl && alertTxt) {
+      if (sum.rows.length >= 3 && sum.latestRow && sum.avgKwh > 0 && sum.latestRow.dailyKwh > sum.avgKwh * 1.3) {
+        const spikePct = Math.round(((sum.latestRow.dailyKwh - sum.avgKwh) / sum.avgKwh) * 100);
+        alertEl.classList.remove('hidden');
+        alertTxt.innerHTML = `تنبيه ارتفاع: استهلاك آخر قراءة (<b class="num">+${fmtNum(sum.latestRow.dailyKwh)} ك.و</b>) أعلى من معدلك بـ <b class="num">${spikePct}%</b> — راجع السخان أو التدفئة.`;
+      } else { alertEl.classList.add('hidden'); }
+    }
+
+    // Solar Annual Savings Insight
+    const solarTxt = document.getElementById('solarInsightText');
+    if (solarTxt && sum.fUsd > 0) {
+      const yearly = Math.round(sum.fUsd * 12), saveYr = Math.round(yearly * 0.6);
+      solarTxt.innerHTML = `بهذا المعدل تدفع تقريباً <b class="num">$${yearly.toLocaleString('en-US')}</b> سنوياً للاشتراك — منظومة طاقة شمسية صغيرة توفر لك نحو <b class="num text-emerald-700 dark:text-emerald-400">$${saveYr.toLocaleString('en-US')}</b> بالسنة.`;
+    }
 
     const diffPct = Math.round(((Number(s.kwhPrice) - MINISTRY_REF_RATE) / MINISTRY_REF_RATE) * 100);
     document.getElementById('ministryText').innerHTML = diffPct <= 5
@@ -646,10 +685,68 @@
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const t = btn.getAttribute('data-tab');
-      document.querySelectorAll('.tab-btn').forEach(b => { b.classList.remove('tab-active'); b.classList.add('tab-inactive'); });
-      btn.classList.remove('tab-inactive'); btn.classList.add('tab-active');
-      ['daily', 'archive', 'settings'].forEach(k => document.getElementById('tab-' + k).classList.toggle('hidden', k !== t));
+      document.querySelectorAll('.tab-btn').forEach(b => { b.classList.remove('bnav-active', 'font-extrabold'); b.classList.add('bnav-inactive', 'font-bold'); });
+      btn.classList.remove('bnav-inactive', 'font-bold'); btn.classList.add('bnav-active', 'font-extrabold');
+      ['daily', 'analytics', 'archive', 'settings'].forEach(k => { const el = document.getElementById('tab-' + k); if (el) el.classList.toggle('hidden', k !== t); });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     });
+  });
+
+  const centerQ = document.getElementById('centerQuickBtn');
+  if (centerQ) centerQ.addEventListener('click', () => {
+    openModal({
+      title: 'إضافة قراءة جديدة',
+      bodyHtml: `<div class="grid grid-cols-1 gap-2.5 pt-1">
+        <button id="qCamBtn" type="button" class="w-full py-3.5 px-4 rounded-2xl bg-blue-700 hover:bg-blue-800 text-white font-extrabold text-sm flex items-center justify-center gap-2">📷 تصوير العداد بالذكاء الاصطناعي</button>
+        <button id="qManBtn" type="button" class="w-full py-3.5 px-4 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2">✏️ إدخال رقم العداد يدوياً</button>
+      </div>`,
+      confirmLabel: 'إغلاق', hideCancel: true
+    });
+    setTimeout(() => {
+      const qc = document.getElementById('qCamBtn'), qm = document.getElementById('qManBtn');
+      if (qc) qc.onclick = () => { closeModal(); document.getElementById('meterPhotoInput').click(); };
+      if (qm) qm.onclick = () => { closeModal(); openEntryModal(); };
+    }, 50);
+  });
+
+  const appCalcBtn = document.getElementById('openApplianceCalcBtn');
+  if (appCalcBtn) appCalcBtn.addEventListener('click', () => {
+    const m = activeMeter(), rate = m ? (Number(m.settings.kwhPrice) || 0.65) : 0.65, lbp = m ? (Number(m.settings.exchangeRate) || 89500) : 89500;
+    openModal({
+      title: 'حاسبة تكلفة الأجهزة المنزلية',
+      bodyHtml: `<div class="space-y-3 text-xs">
+        <p class="text-slate-500">احسب كلفة أي جهاز حسب تسعيرة اشتراكك (<b class="num">$${rate}</b> / ك.واط):</p>
+        <div class="grid grid-cols-2 gap-2" id="appPresets">
+          <button type="button" data-w="2000" data-h="1" class="app-pre p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 font-bold hover:border-blue-500">🚿 سخان ماء (2000W)</button>
+          <button type="button" data-w="1200" data-h="4" class="app-pre p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 font-bold hover:border-blue-500">❄️ مكيف 12BTU (1200W)</button>
+          <button type="button" data-w="1500" data-h="1.5" class="app-pre p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 font-bold hover:border-blue-500">🧺 غسالة (1500W)</button>
+          <button type="button" data-w="1800" data-h="1" class="app-pre p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 font-bold hover:border-blue-500">🔥 فرن / دفاية (1800W)</button>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div><label class="block font-bold mb-1">الاستطاعة (واط)</label><input id="calcAppW" type="number" step="any" value="2000" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-extrabold num" /></div>
+          <div><label class="block font-bold mb-1">ساعات التشغيل/يوم</label><input id="calcAppH" type="number" step="any" value="1" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-extrabold num" /></div>
+        </div>
+        <div id="calcAppOut" class="p-3.5 rounded-2xl bg-violet-50 dark:bg-violet-950/40 border border-violet-200 dark:border-violet-800 text-center space-y-1"></div>
+      </div>`,
+      confirmLabel: 'إغلاق', hideCancel: true
+    });
+    const updateAppCalc = () => {
+      const w = parseFloat(document.getElementById('calcAppW')?.value) || 0;
+      const h = parseFloat(document.getElementById('calcAppH')?.value) || 0;
+      const kwhDay = (w / 1000) * h, usdDay = kwhDay * rate, usdMon = usdDay * 30;
+      const out = document.getElementById('calcAppOut');
+      if (out) out.innerHTML = `<div class="font-extrabold text-violet-900 dark:text-violet-200 text-sm num">${fmtUsd(usdDay)} / يوم <span class="text-xs font-normal">(${fmtLbp(usdDay, lbp)})</span></div><div class="text-xs font-bold text-slate-600 dark:text-slate-300 num">بالشهر: ${fmtUsd(usdMon)} (${kwhDay.toFixed(1)} ك.و/يوم)</div>`;
+    };
+    setTimeout(() => {
+      updateAppCalc();
+      document.getElementById('calcAppW')?.addEventListener('input', updateAppCalc);
+      document.getElementById('calcAppH')?.addEventListener('input', updateAppCalc);
+      document.querySelectorAll('.app-pre').forEach(b => b.addEventListener('click', () => {
+        document.getElementById('calcAppW').value = b.dataset.w;
+        document.getElementById('calcAppH').value = b.dataset.h;
+        updateAppCalc();
+      }));
+    }, 50);
   });
 
   document.getElementById('readingInput').addEventListener('input', updateLivePreview);
