@@ -408,6 +408,36 @@
         <td class="py-3 px-2 text-center"><button type="button" data-del="${r.id}" class="del-btn p-1.5 rounded-lg text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-4 h-4"></i></button></td>
       </tr>`).join('');
 
+    // Today's Logged Appliances Summary
+    const appCard = document.getElementById('applianceSummaryCard'), appTot = document.getElementById('applianceTodayTotal'), appListEl = document.getElementById('applianceTodayList');
+    if (appCard && appTot && appListEl) {
+      const todayLogs = (m.applianceLogs || []).filter(x => x.date === todayISO());
+      if (todayLogs.length) {
+        appCard.classList.remove('hidden');
+        const totKwh = todayLogs.reduce((acc, x) => acc + (Number(x.kwh) || 0), 0);
+        const totUsd = totKwh * (Number(s.kwhPrice) || 0);
+        const todayRead = (sum.latestRow && sum.latestRow.date === todayISO()) ? sum.latestRow.dailyKwh : 0;
+        const shareTxt = todayRead > 0 ? ` • ${Math.min(100, Math.round((totKwh / todayRead) * 100))}% من صرف اليوم` : '';
+        appTot.textContent = `${totKwh.toFixed(1)} ك.و (${fmtUsd(totUsd)})${shareTxt}`;
+        appListEl.innerHTML = todayLogs.map(x => `
+          <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
+            <div class="min-w-0">
+              <div class="font-extrabold text-slate-800 dark:text-slate-100 truncate">${esc(x.name || 'جهاز')}</div>
+              <div class="text-[11px] text-slate-500 num">${fmtNum(x.amps)}A • ${fmtNum(x.hours)} ساعة</div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <div class="text-left">
+                <div class="font-extrabold text-violet-700 dark:text-violet-300 num">${Number(x.kwh).toFixed(1)} ك.و</div>
+                <div class="text-[10px] text-slate-500 num">${fmtUsd(Number(x.kwh) * (Number(s.kwhPrice) || 0))}</div>
+              </div>
+              <button type="button" data-del-app="${x.id}" class="del-app-btn p-1 rounded-lg text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+            </div>
+          </div>`).join('');
+      } else {
+        appCard.classList.add('hidden');
+      }
+    }
+
     document.getElementById('setTitle').value = s.title;
     document.getElementById('setMonth').value = s.monthLabel;
     document.getElementById('setStart').value = s.startMeter;
@@ -650,17 +680,21 @@
 
   document.getElementById('meterPhotoInput').addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0]; if (!file) return;
-    const lbl = document.getElementById('meterScanText'); lbl.textContent = '⏳ جاري القراءة...';
+    const pill = document.getElementById('scanStatusPill'), lbl = document.getElementById('meterScanText');
+    if (pill) pill.classList.remove('hidden');
+    if (lbl) lbl.textContent = '⏳ جاري قراءة العداد بالذكاء الاصطناعي...';
     try {
       const data = await scanPhotoWithAI(file, 'meter');
       const mVal = data ? parseFloat(data.meter) : NaN;
       if (Number.isFinite(mVal)) { openEntryModal(mVal); showToast(`تم قراءة العداد: ${mVal}`, 'success'); }
       else if (data) { openEntryModal(); showToast('الرقم غير واضح بالصورة', 'error'); }
     } catch (err) { openEntryModal(); showToast('تعذّرت قراءة الصورة', 'error'); }
-    lbl.textContent = 'صوّر العداد'; e.target.value = '';
+    if (pill) pill.classList.add('hidden');
+    if (lbl) lbl.textContent = 'صوّر العداد'; e.target.value = '';
   });
 
-  document.getElementById('openEntryModalBtn').addEventListener('click', () => openEntryModal());
+  const openEntryBtn = document.getElementById('openEntryModalBtn');
+  if (openEntryBtn) openEntryBtn.addEventListener('click', () => openEntryModal());
   document.getElementById('closeEntryModalBtn').addEventListener('click', closeEntryModal);
   document.getElementById('entryModal').addEventListener('click', (e) => { if (e.target.id === 'entryModal') closeEntryModal(); });
   document.getElementById('toggleRateHelperBtn').addEventListener('click', () => document.getElementById('rateHelperBox').classList.toggle('hidden'));
@@ -709,43 +743,75 @@
     }, 50);
   });
 
+  const appTodayEl = document.getElementById('applianceTodayList');
+  if (appTodayEl) appTodayEl.addEventListener('click', (e) => {
+    const b = e.target.closest('.del-app-btn'); if (!b) return;
+    const id = b.getAttribute('data-del-app'), m = activeMeter();
+    if (!m || !m.applianceLogs) return;
+    m.applianceLogs = m.applianceLogs.filter(x => x.id !== id);
+    renderApp(); syncToCloud();
+    showToast('تم حذف سجل الجهاز', 'info');
+  });
+
   const appCalcBtn = document.getElementById('openApplianceCalcBtn');
   if (appCalcBtn) appCalcBtn.addEventListener('click', () => {
     const m = activeMeter(), rate = m ? (Number(m.settings.kwhPrice) || 0.65) : 0.65, lbp = m ? (Number(m.settings.exchangeRate) || 89500) : 89500;
     openModal({
-      title: 'حاسبة تكلفة الأجهزة المنزلية',
+      title: 'حاسبة وسجل الأجهزة (أمبير / واط)',
       bodyHtml: `<div class="space-y-3 text-xs">
-        <p class="text-slate-500">احسب كلفة أي جهاز حسب تسعيرة اشتراكك (<b class="num">$${rate}</b> / ك.واط):</p>
+        <p class="text-slate-500">احسب بالأمبير (220V) أو بالواط وسجّل تشغيل الجهاز اليوم (<b class="num">$${rate}</b>/ك.و):</p>
         <div class="grid grid-cols-2 gap-2" id="appPresets">
-          <button type="button" data-w="2000" data-h="1" class="app-pre p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 font-bold hover:border-blue-500">🚿 سخان ماء (2000W)</button>
-          <button type="button" data-w="1200" data-h="4" class="app-pre p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 font-bold hover:border-blue-500">❄️ مكيف 12BTU (1200W)</button>
-          <button type="button" data-w="1500" data-h="1.5" class="app-pre p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 font-bold hover:border-blue-500">🧺 غسالة (1500W)</button>
-          <button type="button" data-w="1800" data-h="1" class="app-pre p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 font-bold hover:border-blue-500">🔥 فرن / دفاية (1800W)</button>
+          <button type="button" data-name="سخان ماء" data-a="5" data-h="3" class="app-pre p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 font-bold hover:border-blue-500">🚿 سخان ماء (5A)</button>
+          <button type="button" data-name="مكيف" data-a="5.5" data-h="4" class="app-pre p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 font-bold hover:border-blue-500">❄️ مكيف (5.5A)</button>
+          <button type="button" data-name="غسالة" data-a="7" data-h="1.5" class="app-pre p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 font-bold hover:border-blue-500">🧺 غسالة (7A)</button>
+          <button type="button" data-name="دفاية / فرن" data-a="8" data-h="1" class="app-pre p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 font-bold hover:border-blue-500">🔥 دفاية / فرن (8A)</button>
         </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div><label class="block font-bold mb-1">الاستطاعة (واط)</label><input id="calcAppW" type="number" step="any" value="2000" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-extrabold num" /></div>
-          <div><label class="block font-bold mb-1">ساعات التشغيل/يوم</label><input id="calcAppH" type="number" step="any" value="1" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-extrabold num" /></div>
+        <div>
+          <label class="block font-bold mb-1">اسم الجهاز</label>
+          <input id="calcAppName" type="text" value="سخان ماء" maxlength="30" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold" />
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div><label class="block font-bold mb-1">الأمبير (A)</label><input id="calcAppA" type="number" step="any" value="5" class="w-full px-2.5 py-2 rounded-xl border-2 border-violet-300 dark:border-violet-700 bg-slate-50 dark:bg-slate-800 font-extrabold num" /></div>
+          <div><label class="block font-bold mb-1">الواط (W)</label><input id="calcAppW" type="number" step="any" value="1100" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-extrabold num" /></div>
+          <div><label class="block font-bold mb-1">الساعات</label><input id="calcAppH" type="number" step="any" value="3" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-extrabold num" /></div>
         </div>
         <div id="calcAppOut" class="p-3.5 rounded-2xl bg-violet-50 dark:bg-violet-950/40 border border-violet-200 dark:border-violet-800 text-center space-y-1"></div>
+        <button id="saveAppLogBtn" type="button" class="w-full py-3 rounded-2xl bg-violet-700 hover:bg-violet-800 text-white font-extrabold text-sm shadow-sm">+ سجّل استخدام اليوم</button>
       </div>`,
       confirmLabel: 'إغلاق', hideCancel: true
     });
     const updateAppCalc = () => {
+      const a = parseFloat(document.getElementById('calcAppA')?.value) || 0;
       const w = parseFloat(document.getElementById('calcAppW')?.value) || 0;
       const h = parseFloat(document.getElementById('calcAppH')?.value) || 0;
       const kwhDay = (w / 1000) * h, usdDay = kwhDay * rate, usdMon = usdDay * 30;
       const out = document.getElementById('calcAppOut');
-      if (out) out.innerHTML = `<div class="font-extrabold text-violet-900 dark:text-violet-200 text-sm num">${fmtUsd(usdDay)} / يوم <span class="text-xs font-normal">(${fmtLbp(usdDay, lbp)})</span></div><div class="text-xs font-bold text-slate-600 dark:text-slate-300 num">بالشهر: ${fmtUsd(usdMon)} (${kwhDay.toFixed(1)} ك.و/يوم)</div>`;
+      if (out) out.innerHTML = `<div class="font-extrabold text-violet-900 dark:text-violet-200 text-sm num">${kwhDay.toFixed(1)} ك.و • ${fmtUsd(usdDay)} <span class="text-xs font-normal">(${fmtLbp(usdDay, lbp)})</span></div><div class="text-xs font-bold text-slate-600 dark:text-slate-300 num">لو تكرر يومياً بالشهر: ${fmtUsd(usdMon)} (${fmtNum(a)}A)</div>`;
+      return { a, w, h, kwhDay, usdDay };
     };
     setTimeout(() => {
       updateAppCalc();
-      document.getElementById('calcAppW')?.addEventListener('input', updateAppCalc);
-      document.getElementById('calcAppH')?.addEventListener('input', updateAppCalc);
+      const aEl = document.getElementById('calcAppA'), wEl = document.getElementById('calcAppW'), hEl = document.getElementById('calcAppH'), nEl = document.getElementById('calcAppName');
+      aEl?.addEventListener('input', () => { const a = parseFloat(aEl.value) || 0; if (wEl) wEl.value = Math.round(a * 220); updateAppCalc(); });
+      wEl?.addEventListener('input', () => { const w = parseFloat(wEl.value) || 0; if (aEl) aEl.value = (w / 220).toFixed(1); updateAppCalc(); });
+      hEl?.addEventListener('input', updateAppCalc);
       document.querySelectorAll('.app-pre').forEach(b => b.addEventListener('click', () => {
-        document.getElementById('calcAppW').value = b.dataset.w;
-        document.getElementById('calcAppH').value = b.dataset.h;
+        const a = parseFloat(b.dataset.a) || 0;
+        if (nEl) nEl.value = b.dataset.name || '';
+        if (aEl) aEl.value = a;
+        if (wEl) wEl.value = Math.round(a * 220);
+        if (hEl) hEl.value = b.dataset.h || 1;
         updateAppCalc();
       }));
+      document.getElementById('saveAppLogBtn')?.addEventListener('click', () => {
+        const calc = updateAppCalc(), meter = activeMeter();
+        if (!meter || calc.kwhDay <= 0) { showToast('أدخل الأمبير والساعات أولاً', 'error'); return; }
+        const name = (nEl?.value || '').trim() || 'جهاز';
+        meter.applianceLogs = meter.applianceLogs || [];
+        meter.applianceLogs.unshift({ id: 'ap_' + Date.now(), date: todayISO(), name, amps: calc.a, hours: calc.h, kwh: Number(calc.kwhDay.toFixed(2)), usd: Number(calc.usdDay.toFixed(2)) });
+        closeModal(); renderApp(); syncToCloud();
+        showToast(`تم تسجيل ${name} (${calc.kwhDay.toFixed(1)} ك.و) لليوم ✓`, 'success');
+      });
     }, 50);
   });
 

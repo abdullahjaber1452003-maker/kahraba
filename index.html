@@ -248,12 +248,8 @@
             <div class="w-full h-1.5 bg-slate-950/35 rounded-full overflow-hidden"><div id="budgetBar" class="h-full rounded-full bg-emerald-400 transition-all duration-300" style="width: 0%"></div></div>
           </div>
         </div>
-
-        <div class="grid grid-cols-2 gap-3">
-          <label for="meterPhotoInput" class="cursor-pointer py-3 px-3 rounded-2xl bg-white text-blue-950 hover:bg-sky-50 font-extrabold text-sm shadow-md flex items-center justify-center gap-2 transition-transform active:scale-[0.98]"><i data-lucide="camera" class="w-5 h-5 text-blue-700 shrink-0"></i><span id="meterScanText" class="truncate">صوّر العداد</span></label>
-          <input id="meterPhotoInput" type="file" accept="image/*" class="hidden" />
-          <button id="openEntryModalBtn" type="button" class="py-3 px-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm shadow-md flex items-center justify-center gap-2 transition-transform active:scale-[0.98]"><i data-lucide="edit-3" class="w-5 h-5 shrink-0"></i><span>سجّل القراءة</span></button>
-        </div>
+        <input id="meterPhotoInput" type="file" accept="image/*" class="hidden" />
+        <div id="scanStatusPill" class="hidden text-center text-xs font-extrabold bg-white/20 text-amber-200 py-1.5 px-3 rounded-xl"><span id="meterScanText">صوّر العداد</span></div>
       </div>
     </header>
 
@@ -343,6 +339,15 @@
             </div>
             <div class="flex items-center gap-1.5 text-slate-400"><i data-lucide="flame" class="w-3.5 h-3.5"></i><i data-lucide="wind" class="w-3.5 h-3.5"></i><i data-lucide="plug-zap" class="w-3.5 h-3.5"></i></div>
           </button>
+        </div>
+
+        <!-- Today's Logged Appliances Summary Card -->
+        <div id="applianceSummaryCard" class="hidden bg-white dark:bg-slate-900 rounded-3xl shadow-xs border border-violet-200/80 dark:border-violet-800/50 p-4 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs sm:text-sm font-extrabold text-violet-900 dark:text-violet-300">أجهزة مسجّلة اليوم</h3>
+            <span id="applianceTodayTotal" class="text-xs font-extrabold text-violet-700 dark:text-violet-400 num">0 ك.و</span>
+          </div>
+          <div id="applianceTodayList" class="space-y-1.5 text-xs"></div>
         </div>
 
         <div class="bg-white dark:bg-slate-900 rounded-3xl shadow-xs border border-slate-200 dark:border-slate-800 overflow-hidden">
@@ -436,6 +441,6 @@
     </nav>
   </div>
 
-  <script src="./app.js?v=20261216"></script>
+  <script src="./app.js?v=20261216b"></script>
 </body>
 </html>
