@@ -73,6 +73,7 @@
   const fmtLbp = (usd, rate) => Math.round((Number(usd) || 0) * (Number(rate) || 89500)).toLocaleString('en-US') + ' ل.ل';
   const fmtDate = (iso) => { if (!iso) return '—'; const p = iso.split('-'); return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : iso; };
   const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const rawDaysDiff = (isoA, isoB) => { if (!isoA || !isoB) return 1; const [ya, ma, da] = isoA.split('-').map(Number); const [yb, mb, db] = isoB.split('-').map(Number); return Math.round((Date.UTC(yb, mb - 1, db) - Date.UTC(ya, ma - 1, da)) / 86400000); };
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
   function showToast(msg, type = 'info') {
@@ -172,25 +173,36 @@
 
   function compute(meterObj) {
     const s = meterObj.settings;
+    const rate = Number(s.kwhPrice) || 0;
+    const startM = Number(s.startMeter) || 0;
+    const fee = Number(s.fixedFee) || 0;
     const sorted = [...(meterObj.readings || [])].sort((a, b) => a.date !== b.date ? a.date.localeCompare(b.date) : a.meter - b.meter);
     const rows = [];
-    let prev = Number(s.startMeter) || 0;
+    let prev = startM;
+    let prevDate = null;
     for (const r of sorted) {
-      const dailyKwh = Math.max(0, Number((r.meter - prev).toFixed(2)));
-      const dailyUsd = dailyKwh * (Number(s.kwhPrice) || 0);
-      const cumKwh = Math.max(0, Number((r.meter - (Number(s.startMeter) || 0)).toFixed(2)));
-      const cumBillUsd = cumKwh * (Number(s.kwhPrice) || 0) + (Number(s.fixedFee) || 0);
-      rows.push({ ...r, dailyKwh, dailyUsd, cumKwh, cumBillUsd });
+      const diffKwh = Math.max(0, Number((r.meter - prev).toFixed(2)));
+      const rawGap = prevDate ? rawDaysDiff(prevDate, r.date) : 1;
+      const isSameDay = !!prevDate && rawGap === 0;
+      const daysSpan = isSameDay ? 1 : Math.max(1, rawGap);
+      const dailyKwh = Number((diffKwh / daysSpan).toFixed(2));
+      const dailyUsd = dailyKwh * rate;
+      const diffUsd = diffKwh * rate;
+      const cumKwh = Math.max(0, Number((r.meter - startM).toFixed(2)));
+      const cumBillUsd = cumKwh * rate + fee;
+      rows.push({ ...r, diffKwh, diffUsd, daysSpan, isSameDay, dailyKwh, dailyUsd, cumKwh, cumBillUsd });
       prev = r.meter;
+      prevDate = r.date;
     }
     const latestRow = rows.length ? rows[rows.length - 1] : null;
-    const latestMeter = latestRow ? latestRow.meter : (Number(s.startMeter) || 0);
-    const totalKwh = Math.max(0, Number((latestMeter - (Number(s.startMeter) || 0)).toFixed(2)));
-    const kwhUsd = totalKwh * (Number(s.kwhPrice) || 0);
-    const totalUsd = kwhUsd + (Number(s.fixedFee) || 0);
-    const avgKwh = rows.length ? totalKwh / rows.length : 0;
-    const avgUsd = avgKwh * (Number(s.kwhPrice) || 0);
-    return { rows, latestRow, latestMeter, totalKwh, kwhUsd, totalUsd, avgKwh, avgUsd, fKwh: avgKwh * 30, fUsd: avgKwh * 30 * (Number(s.kwhPrice) || 0) + (Number(s.fixedFee) || 0) };
+    const latestMeter = latestRow ? latestRow.meter : startM;
+    const totalKwh = Math.max(0, Number((latestMeter - startM).toFixed(2)));
+    const kwhUsd = totalKwh * rate;
+    const totalUsd = kwhUsd + fee;
+    const totalDays = rows.length ? Math.max(1, rawDaysDiff(rows[0].date, latestRow.date) + 1) : 0;
+    const avgKwh = totalDays > 0 ? totalKwh / totalDays : 0;
+    const avgUsd = avgKwh * rate;
+    return { rows, latestRow, latestMeter, totalKwh, totalDays, kwhUsd, totalUsd, avgKwh, avgUsd, fKwh: avgKwh * 30, fUsd: avgKwh * 30 * rate + fee };
   }
 
   function renderSharedMeter(meterObj) {
@@ -228,7 +240,7 @@
     document.getElementById('shReadingsList').innerHTML = sum.rows.length
       ? [...sum.rows].reverse().slice(0, 10).map(r => `
           <div class="py-3 flex items-center justify-between">
-            <div><div class="font-bold num">${fmtDate(r.date)}</div><div class="text-xs text-slate-500">عداد: <b class="num">${fmtNum(r.meter)}</b> • اليوم: <b class="num">+${fmtNum(r.dailyKwh)} ك.و</b></div></div>
+            <div><div class="font-bold num">${fmtDate(r.date)}</div><div class="text-xs text-slate-500">عداد: <b class="num">${fmtNum(r.meter)}</b> • ${r.daysSpan > 1 ? `خلال ${r.daysSpan} أيام: <b class="num">+${fmtNum(r.diffKwh)} ك.و</b> (<span class="num">${fmtNum(r.dailyKwh)}</span>/يوم)` : `اليوم: <b class="num">+${fmtNum(r.diffKwh)} ك.و</b>`}</div></div>
             <div class="font-extrabold text-blue-800 dark:text-sky-400 text-base num">${fmtUsd(r.cumBillUsd)}</div>
           </div>`).join('')
       : '<p class="py-4 text-center text-slate-500">لا توجد قراءات بعد.</p>';
@@ -281,9 +293,14 @@
       p.textContent = `الرقم أصغر من آخر قراءة (${fmtNum(sum.latestMeter)})`;
       return;
     }
-    const dk = Number((v - sum.latestMeter).toFixed(2)), tk = Number((v - s.startMeter).toFixed(2)), tu = tk * s.kwhPrice + s.fixedFee;
+    const entryDate = document.getElementById('dateInput').value || todayISO();
+    const gap = sum.latestRow ? Math.max(1, rawDaysDiff(sum.latestRow.date, entryDate)) : 1;
+    const dk = Number((v - sum.latestMeter).toFixed(2)), perDay = Number((dk / gap).toFixed(2));
+    const tk = Number((v - s.startMeter).toFixed(2)), tu = tk * s.kwhPrice + s.fixedFee;
     p.className = 'p-3 rounded-xl border text-xs bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 flex flex-wrap justify-between gap-2';
-    p.innerHTML = `<span>اليوم: <b class="num">+${fmtNum(dk)} ك.و (${fmtUsd(dk * s.kwhPrice)})</b></span><span>المجموع: <b class="num">${fmtUsd(tu)}</b></span>`;
+    p.innerHTML = gap > 1
+      ? `<span>خلال <b>${gap} أيام</b>: <b class="num">+${fmtNum(dk)} ك.و</b> • المعدل: <b class="num">${fmtNum(perDay)} ك.و/يوم (${fmtUsd(perDay * s.kwhPrice)})</b></span><span>المجموع: <b class="num">${fmtUsd(tu)}</b></span>`
+      : `<span>اليوم: <b class="num">+${fmtNum(dk)} ك.و (${fmtUsd(dk * s.kwhPrice)})</b></span><span>المجموع: <b class="num">${fmtUsd(tu)}</b></span>`;
   }
 
   function renderApp() {
@@ -369,7 +386,7 @@
       if (sum.rows.length >= 3 && sum.latestRow && sum.avgKwh > 0 && sum.latestRow.dailyKwh > sum.avgKwh * 1.3) {
         const spikePct = Math.round(((sum.latestRow.dailyKwh - sum.avgKwh) / sum.avgKwh) * 100);
         alertEl.classList.remove('hidden');
-        alertTxt.innerHTML = `تنبيه ارتفاع: استهلاك آخر قراءة (<b class="num">+${fmtNum(sum.latestRow.dailyKwh)} ك.و</b>) أعلى من معدلك بـ <b class="num">${spikePct}%</b> — راجع السخان أو التدفئة.`;
+        alertTxt.innerHTML = `تنبيه ارتفاع: معدل آخر قراءة (<b class="num">${fmtNum(sum.latestRow.dailyKwh)} ك.و/يوم</b>${sum.latestRow.daysSpan > 1 ? ` موزّعاً على ${sum.latestRow.daysSpan} أيام` : ''}) أعلى من معدلك بـ <b class="num">${spikePct}%</b> — راجع السخان أو التدفئة.`;
       } else { alertEl.classList.add('hidden'); }
     }
 
@@ -402,8 +419,8 @@
       <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50">
         <td class="py-3 px-2.5 sm:px-3"><div class="font-bold num">${fmtDate(r.date)}</div>${r.note ? `<div class="text-[11px] text-slate-400">${esc(r.note)}</div>` : ''}</td>
         <td class="py-3 px-2 sm:px-3 font-extrabold num">${fmtNum(r.meter)}</td>
-        <td class="py-3 px-2 sm:px-3"><span class="px-2 py-0.5 rounded-lg text-xs font-bold bg-sky-50 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 num">+${fmtNum(r.dailyKwh)} ك.و</span></td>
-        <td class="py-3 px-2 sm:px-3 hidden sm:table-cell font-bold num">${fmtUsd(r.dailyUsd)}</td>
+        <td class="py-3 px-2 sm:px-3"><span class="px-2 py-0.5 rounded-lg text-xs font-bold bg-sky-50 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 num">+${fmtNum(r.diffKwh)} ك.و</span>${r.daysSpan > 1 ? `<div class="text-[10px] font-bold text-slate-500 mt-0.5 num">÷ ${r.daysSpan} أيام = ${fmtNum(r.dailyKwh)}/يوم</div>` : ''}</td>
+        <td class="py-3 px-2 sm:px-3 hidden sm:table-cell font-bold num">${fmtUsd(r.diffUsd)}${r.daysSpan > 1 ? `<div class="text-[10px] text-slate-400">${fmtUsd(r.dailyUsd)}/يوم</div>` : ''}</td>
         <td class="py-3 px-2 sm:px-3 font-extrabold text-blue-800 dark:text-sky-400 num">${fmtUsd(r.cumBillUsd)}</td>
         <td class="py-3 px-2 text-center"><button type="button" data-del="${r.id}" class="del-btn p-1.5 rounded-lg text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-4 h-4"></i></button></td>
       </tr>`).join('');
@@ -507,8 +524,8 @@
       try {
         chart = new Chart(canvas.getContext('2d'), {
           type: 'bar',
-          data: { labels: sum.rows.map(r => fmtDate(r.date).slice(0, 5)), datasets: [{ data: sum.rows.map(r => r.dailyKwh), backgroundColor: isDark ? 'rgba(56,189,248,0.85)' : 'rgba(20,86,168,0.88)', borderRadius: 8, maxBarThickness: 32 }] },
-          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, grid: { color: isDark ? '#1e293b' : '#f1f5f9' }, ticks: { color: isDark ? '#94a3b8' : '#475569' } }, x: { grid: { display: false }, ticks: { color: isDark ? '#94a3b8' : '#475569' } } } }
+          data: { labels: sum.rows.map(r => fmtDate(r.date).slice(0, 5) + (r.daysSpan > 1 ? ` (${r.daysSpan}أ)` : '')), datasets: [{ data: sum.rows.map(r => r.dailyKwh), backgroundColor: sum.rows.map(r => r.daysSpan > 1 ? (isDark ? 'rgba(167,139,250,0.85)' : 'rgba(109,40,217,0.82)') : (isDark ? 'rgba(56,189,248,0.85)' : 'rgba(20,86,168,0.88)')), borderRadius: 8, maxBarThickness: 32 }] },
+          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (ctx) => { const r = sum.rows[ctx.dataIndex]; return r && r.daysSpan > 1 ? `${fmtNum(r.dailyKwh)} ك.و/يوم (إجمالي +${fmtNum(r.diffKwh)} على ${r.daysSpan} أيام)` : `${fmtNum(r.dailyKwh)} ك.و`; } } } }, scales: { y: { beginAtZero: true, grid: { color: isDark ? '#1e293b' : '#f1f5f9' }, ticks: { color: isDark ? '#94a3b8' : '#475569' } }, x: { grid: { display: false }, ticks: { color: isDark ? '#94a3b8' : '#475569' } } } }
         });
       } catch (e) {}
     }
@@ -816,6 +833,7 @@
   });
 
   document.getElementById('readingInput').addEventListener('input', updateLivePreview);
+  document.getElementById('dateInput').addEventListener('change', updateLivePreview);
   document.getElementById('readingForm').addEventListener('submit', (e) => {
     e.preventDefault();
     const m = activeMeter(), sum = compute(m), val = parseFloat(document.getElementById('readingInput').value);
