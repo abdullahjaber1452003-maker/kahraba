@@ -54,15 +54,15 @@
     const ann = document.getElementById('globalAnnouncement');
     if (ann) {
       let msg = cfg.announcement || '';
-      if (!cfg.isPro && cfg.expiresAt) {
-        const diffDays = Math.ceil((Number(cfg.expiresAt) - Date.now()) / 86400000);
-        const mCount = (appData && Array.isArray(appData.meters)) ? appData.meters.length : 1;
-        const yearlyUsd = Math.max(1, mCount) * (Number(cfg.yearlyPerMeter) || 12);
+      if (!cfg.isPro && Array.isArray(cfg.meterBilling) && cfg.meterBilling.length) {
         const whish = cfg.whishNumber || '79117048';
-        if (diffDays <= 0) {
-          msg = `⚠️ انتهت الفترة المجانية (3 أيام). اشتراك سنة كاملة: $${yearlyUsd} ($12 × ${mCount} عداد) عبر Whish Money على الرقم ${whish} ثم أرسل الإيصال على واتساب.`;
-        } else if (cfg.isTrial) {
-          msg = `⏳ فترة تجريبية مجانية: بقي ${diffDays} يوم • بعدها $${yearlyUsd}/سنة ($12 لكل عداد) عبر Whish Money: ${whish}.`;
+        const due = cfg.meterBilling.filter(m => m.expired);
+        const trials = cfg.meterBilling.filter(m => !m.expired && !m.paid).sort((a, b) => a.daysLeft - b.daysLeft);
+        if (due.length > 0) {
+          msg = `⚠️ انتهت مهلة الشهر المجاني لـ ${due.length} عداد (المستحق: $${due.length} لسنة كاملة = $1 لكل عداد) عبر Whish Money: ${whish}.`;
+        } else if (trials.length > 0) {
+          const t = trials[0];
+          msg = `⏳ عداد "${t.title}" في المهلة المجانية (بقي ${t.daysLeft} يوم من أصل شهر) • بعدها $1 لسنة كاملة عبر Whish Money: ${whish}.`;
         }
       }
       if (msg) { ann.textContent = msg; ann.classList.remove('hidden'); }
@@ -616,9 +616,20 @@
       if (!json.ok) { showToast(json.error || 'خطأ في الدخول', 'error'); }
       else {
         const usedInv = !!pendingInvite;
+        const usedInv = !!pendingInvite;
         setPendingInvite(null);
         if (json.config) applyRemoteConfig(json.config);
         saveAuth({ token: json.token, shareId: json.shareId, phone });
+        if (usedInv) {
+          const mainUrl = window.location.origin + window.location.pathname;
+          try { history.replaceState({}, '', mainUrl); } catch (e) {}
+          setTimeout(() => openModal({
+            title: 'تم تفعيل حسابك بنجاح 🎉',
+            bodyHtml: `<p class="mb-2 font-bold text-emerald-700 dark:text-emerald-400">رابط التفعيل أصبح منتهي الصلاحية الآن ولا يعمل مرة أخرى.</p><p class="text-xs text-slate-600 dark:text-slate-300 mb-3">احفظ رابط الموقع الرئيسي عندك (أو أضفه للشاشة الرئيسية) حتى تفتح حسابك دائماً:</p><div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs num break-all font-bold">${esc(mainUrl)}</div><p class="text-[11px] text-slate-500 mt-2">لديك 3 أيام تجربة مجانية، وبعدها اشتراك سنة واحدة ($12 لكل عداد) عبر Whish Money على الرقم 79117048.</p>`,
+            confirmLabel: 'نسخ رابط الموقع', hideCancel: true,
+            onConfirm: () => copyText(mainUrl, 'تم نسخ رابط الموقع الرئيسي ✓')
+          }), 300);
+        }
         if (usedInv) {
           const mainUrl = window.location.origin + window.location.pathname;
           try { history.replaceState({}, '', mainUrl); } catch (e) {}
@@ -724,7 +735,7 @@
 
   document.getElementById('addMeterBtn').addEventListener('click', () => {
     openModal({
-      title: 'إضافة اشتراك / عداد جديد ($12/سنة بعد التجربة)',
+      title: 'إضافة اشتراك / عداد جديد (شهر مجاني ثم $1/سنة)',
       bodyHtml: `<div class="space-y-3"><div><label class="block text-xs font-bold mb-1">اسم الاشتراك</label><input id="nmTitle" type="text" placeholder="اشتراك المحل" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold" /></div><div class="grid grid-cols-2 gap-2"><div><label class="block text-xs font-bold mb-1">العداد السابق</label><input id="nmStart" type="number" step="any" placeholder="1000" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-extrabold num" /></div><div><label class="block text-xs font-bold mb-1">سعر الكيلو ($)</label><input id="nmRate" type="number" step="any" value="0.65" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold num" /></div></div></div>`,
       confirmLabel: 'إضافة',
       onConfirm: () => {

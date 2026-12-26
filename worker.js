@@ -61,12 +61,68 @@ export default {
       }
     };
 
+    const TRIAL_DAYS = 30;
+    const YEARLY_USD_PER_METER = 1;
+    const WHISH_NUMBER = '79117048';
+
+    const syncMeterBilling = (meta, meters) => {
+      const now = Date.now();
+      const mb = (meta && meta.meterBilling && typeof meta.meterBilling === 'object') ? { ...meta.meterBilling } : {};
+      let changed = false;
+      const list = Array.isArray(meters) ? meters : [];
+      for (const m of list) {
+        if (!m || !m.id) continue;
+        const title = (m.settings && m.settings.title) ? String(m.settings.title).slice(0, 60) : '';
+        if (!mb[m.id]) {
+          // Every meter (1st, 2nd, etc.) gets its own 30-day free trial
+          mb[m.id] = {
+            createdAt: now,
+            expiresAt: now + TRIAL_DAYS * 86400000,
+            paid: false,
+            title
+          };
+          changed = true;
+        } else if (title && mb[m.id].title !== title) {
+          mb[m.id] = { ...mb[m.id], title };
+          changed = true;
+        }
+      }
+      return { meterBilling: mb, changed };
+    };
+
+    const summarizeMeters = (meta) => {
+      if (!meta || meta.isPro) return { meters: [], dueCount: 0, dueUsd: 0, trialMeters: [] };
+      const now = Date.now();
+      const mb = (meta.meterBilling && typeof meta.meterBilling === 'object') ? meta.meterBilling : {};
+      const meters = [];
+      const trialMeters = [];
+      let dueCount = 0;
+      for (const [id, info] of Object.entries(mb)) {
+        const exp = Number(info.expiresAt || (now + TRIAL_DAYS * 86400000));
+        const daysLeft = Math.ceil((exp - now) / 86400000);
+        const expired = daysLeft <= 0;
+        if (expired) dueCount++;
+        const item = {
+          id,
+          title: info.title || id,
+          paid: !!info.paid,
+          expiresAt: exp,
+          daysLeft,
+          expired
+        };
+        meters.push(item);
+        if (!expired && !info.paid) trialMeters.push(item);
+      }
+      return { meters, dueCount, dueUsd: dueCount * YEARLY_USD_PER_METER, trialMeters };
+    };
+
     const touchUserMeta = async (uid, extra = {}) => {
       const existing = (await getUserMeta(uid)) || {
         uid,
         status: 'active',
-        expiresAt: Date.now() + 3 * 86400000, // 3-day free trial
+        expiresAt: null,
         isTrial: true,
+        meterBilling: {},
         showAdBanner: null,
         showSolarInsight: null,
         aiScanEnabled: true,
@@ -80,26 +136,35 @@ export default {
       return updated;
     };
 
-    const resolveEffectiveConfig = (globalCfg, meta) => ({
-      showAdBanner: meta && typeof meta.showAdBanner === 'boolean' ? meta.showAdBanner : !!globalCfg.showAdBanner,
-      adText: globalCfg.adText || DEFAULT_CONFIG.adText,
-      adWhatsapp: globalCfg.adWhatsapp || DEFAULT_CONFIG.adWhatsapp,
-      showSolarInsight: meta && typeof meta.showSolarInsight === 'boolean' ? meta.showSolarInsight : globalCfg.showSolarInsight !== false,
-      announcement: globalCfg.announcement || '',
-      aiScanEnabled: meta ? meta.aiScanEnabled !== false : true,
-      accountStatus: meta ? meta.status || 'active' : 'active',
-      expiresAt: meta ? meta.expiresAt || null : null,
-      isTrial: meta && !meta.isPro ? !!meta.isTrial : false,
-      isPro: meta ? !!meta.isPro : false,
-      pricePerMeter: 1,
-      yearlyPerMeter: 12,
-      whishNumber: '79117048'
-    });
+    const resolveEffectiveConfig = (globalCfg, meta) => {
+      const mSum = summarizeMeters(meta);
+      return {
+        showAdBanner: meta && typeof meta.showAdBanner === 'boolean' ? meta.showAdBanner : !!globalCfg.showAdBanner,
+        adText: globalCfg.adText || DEFAULT_CONFIG.adText,
+        adWhatsapp: globalCfg.adWhatsapp || DEFAULT_CONFIG.adWhatsapp,
+        showSolarInsight: meta && typeof meta.showSolarInsight === 'boolean' ? meta.showSolarInsight : globalCfg.showSolarInsight !== false,
+        announcement: globalCfg.announcement || '',
+        aiScanEnabled: meta ? meta.aiScanEnabled !== false : true,
+        accountStatus: meta ? meta.status || 'active' : 'active',
+        expiresAt: meta ? meta.expiresAt || null : null,
+        isTrial: meta && !meta.isPro ? (mSum.trialMeters.length > 0) : false,
+        isPro: meta ? !!meta.isPro : false,
+        trialDays: TRIAL_DAYS,
+        pricePerMeterYear: YEARLY_USD_PER_METER,
+        whishNumber: WHISH_NUMBER,
+        meterBilling: mSum.meters,
+        dueMetersCount: mSum.dueCount,
+        dueAmountUsd: mSum.dueUsd
+      };
+    };
 
     const isAccountBlocked = (meta) => {
       if (!meta || meta.isPro) return null;
       if (meta.status === 'suspended') return 'تم إيقاف هذا الحساب من الإدارة. تواصل معنا للتفعيل.';
-      if (meta.expiresAt && Date.now() > Number(meta.expiresAt)) return 'انتهت الفترة المجانية (3 أيام). الاشتراك سنة كاملة ($12/عداد) عبر Whish Money على الرقم 79117048.';
+      const mSum = summarizeMeters(meta);
+      if (mSum.meters.length > 0 && mSum.dueCount >= mSum.meters.length) {
+        return `انتهت مهلة الشهر المجاني. اشتراك سنة كاملة ($${mSum.dueUsd} = $1 × ${mSum.dueCount} عداد) عبر Whish Money على الرقم ${WHISH_NUMBER}.`;
+      }
       return null;
     };
 
@@ -138,12 +203,14 @@ export default {
         inv.usedAt = Date.now();
         await KV.put(key, JSON.stringify(inv));
       }
-      const planDays = inv.planDays !== undefined ? Number(inv.planDays) : 3;
-      const newExpiry = planDays > 0 ? Date.now() + planDays * 86400000 : null;
+      const planDays = inv.planDays !== undefined ? Number(inv.planDays) : TRIAL_DAYS;
+      const isProInvite = planDays === 0;
       const meta = await touchUserMeta(uid, {
         status: 'active',
-        expiresAt: newExpiry,
-        isTrial: planDays === 3,
+        isPro: isProInvite ? true : false,
+        expiresAt: null,
+        isTrial: planDays === TRIAL_DAYS,
+        invitePlanDays: planDays,
         inviteCode: code,
         name: inv.name || '',
         phone: inv.phone || '',
@@ -352,10 +419,32 @@ export default {
         });
       }
       if (request.method === 'POST') {
-        if (blocked) return jsonRes({ ok: false, error: blocked }, 403);
         const { data } = await request.json();
+        let activeMeta = meta;
+        if (activeMeta && data && Array.isArray(data.meters)) {
+          const { meterBilling, changed } = syncMeterBilling(activeMeta, data.meters);
+          if (changed) {
+            // If invite was pre-paid 365 days, apply it only to the FIRST meter
+            if (activeMeta.invitePlanDays === 365) {
+              const firstKey = Object.keys(meterBilling)[0];
+              if (firstKey && !meterBilling[firstKey].paid) {
+                meterBilling[firstKey] = {
+                  ...meterBilling[firstKey],
+                  paid: true,
+                  expiresAt: Date.now() + 365 * 86400000
+                };
+              }
+              activeMeta = { ...activeMeta, meterBilling, invitePlanDays: TRIAL_DAYS };
+            } else {
+              activeMeta = { ...activeMeta, meterBilling };
+            }
+            await KV.put(`meta:${uid}`, JSON.stringify(activeMeta));
+          }
+        }
+        const postBlocked = isAccountBlocked(activeMeta);
+        if (postBlocked) return jsonRes({ ok: false, error: postBlocked, config: resolveEffectiveConfig(globalCfg, activeMeta) }, 403);
         await KV.put(`data:${uid}`, JSON.stringify(data));
-        return jsonRes({ ok: true, config: resolveEffectiveConfig(globalCfg, meta) });
+        return jsonRes({ ok: true, config: resolveEffectiveConfig(globalCfg, activeMeta) });
       }
     }
 
@@ -450,8 +539,24 @@ export default {
           if (!meta) continue;
           const dRaw = await KV.get(`data:${uid}`);
           let meterCount = 0;
-          try { if (dRaw) meterCount = (JSON.parse(dRaw).meters || []).length; } catch (e) {}
-          users.push({ ...meta, meterCount });
+          let metersList = [];
+          try {
+            if (dRaw) {
+              metersList = JSON.parse(dRaw).meters || [];
+              meterCount = metersList.length;
+            }
+          } catch (e) {}
+          const synced = syncMeterBilling(meta, metersList);
+          const mMeta = synced.changed ? { ...meta, meterBilling: synced.meterBilling } : meta;
+          if (synced.changed) await KV.put(`meta:${uid}`, JSON.stringify(mMeta));
+          const mSum = summarizeMeters(mMeta);
+          users.push({
+            ...mMeta,
+            meterCount,
+            meterList: mSum.meters,
+            dueMetersCount: mSum.dueCount,
+            dueAmountUsd: mSum.dueUsd
+          });
         }
         const codes = await getIndex('invites:index');
         const invites = [];
@@ -490,10 +595,25 @@ export default {
         if (typeof body.aiScanEnabled === 'boolean') patch.aiScanEnabled = body.aiScanEnabled;
         if (Number.isFinite(Number(body.dailyScanLimit)) && Number(body.dailyScanLimit) >= 0) patch.dailyScanLimit = Math.round(Number(body.dailyScanLimit));
         if (typeof body.note === 'string') patch.note = body.note.slice(0, 120);
-        if (body.clearExpiry) { patch.expiresAt = null; patch.isTrial = false; }
-        else if (Number(body.addDays) > 0) {
-          const base = cur.expiresAt && Number(cur.expiresAt) > Date.now() ? Number(cur.expiresAt) : Date.now();
-          patch.expiresAt = base + Number(body.addDays) * 86400000;
+        if (body.payMeterId && Number(body.addDays) > 0) {
+          const mb = (cur.meterBilling && typeof cur.meterBilling === 'object') ? { ...cur.meterBilling } : {};
+          const mCur = mb[body.payMeterId] || { createdAt: Date.now(), expiresAt: Date.now(), paid: false, title: body.payMeterId };
+          const base = mCur.expiresAt && Number(mCur.expiresAt) > Date.now() ? Number(mCur.expiresAt) : Date.now();
+          mb[body.payMeterId] = { ...mCur, paid: true, expiresAt: base + Number(body.addDays) * 86400000 };
+          patch.meterBilling = mb;
+          patch.isTrial = false;
+        } else if (body.clearExpiry) {
+          patch.expiresAt = null;
+          patch.isTrial = false;
+        } else if (Number(body.addDays) > 0) {
+          // Extend all meters by addDays
+          const mb = (cur.meterBilling && typeof cur.meterBilling === 'object') ? { ...cur.meterBilling } : {};
+          for (const k of Object.keys(mb)) {
+            const mCur = mb[k];
+            const base = mCur.expiresAt && Number(mCur.expiresAt) > Date.now() ? Number(mCur.expiresAt) : Date.now();
+            mb[k] = { ...mCur, paid: true, expiresAt: base + Number(body.addDays) * 86400000 };
+          }
+          patch.meterBilling = mb;
           patch.isTrial = false;
         }
         const updated = { ...cur, ...patch };
@@ -507,7 +627,7 @@ export default {
         let code = '';
         for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
         const validHours = Math.max(1, Math.min(720, Number(body.validHours) || 24));
-        const planDays = body.planDays !== undefined ? Math.max(0, Math.min(3650, Number(body.planDays))) : 3;
+        const planDays = body.planDays !== undefined ? Math.max(0, Math.min(3650, Number(body.planDays))) : TRIAL_DAYS;
         const rawPhone = String(body.phone || '').replace(/\D/g, '');
         const cleanName = String(body.name || body.note || '').trim().slice(0, 80);
         const inv = {
