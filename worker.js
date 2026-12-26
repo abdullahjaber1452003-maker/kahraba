@@ -3,7 +3,7 @@ export default {
     const cors = {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization'
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Key'
     };
     const jsonRes = (obj, status = 200) =>
       new Response(JSON.stringify(obj), {
@@ -15,52 +15,247 @@ export default {
 
     const url = new URL(request.url);
     const path = url.pathname;
+    const KV = env.KAHRABA_KV;
 
-    // 1) Phone + PIN Auth
+    const DEFAULT_CONFIG = {
+      showAdBanner: false,
+      adText: 'أعلن عن الطاقة الشمسية أو خدماتك هنا',
+      adWhatsapp: 'https://wa.me/96171036413',
+      showSolarInsight: true,
+      announcement: ''
+    };
+
+    const getGlobalConfig = async () => {
+      try {
+        const raw = await KV.get('config:global');
+        return raw ? { ...DEFAULT_CONFIG, ...JSON.parse(raw) } : { ...DEFAULT_CONFIG };
+      } catch (e) {
+        return { ...DEFAULT_CONFIG };
+      }
+    };
+
+    const getIndex = async (key) => {
+      try {
+        const raw = await KV.get(key);
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr : [];
+      } catch (e) {
+        return [];
+      }
+    };
+
+    const addToIndex = async (key, value) => {
+      const arr = await getIndex(key);
+      if (!arr.includes(value)) {
+        arr.unshift(value);
+        await KV.put(key, JSON.stringify(arr.slice(0, 500)));
+      }
+    };
+
+    const getUserMeta = async (uid) => {
+      try {
+        const raw = await KV.get(`meta:${uid}`);
+        return raw ? JSON.parse(raw) : null;
+      } catch (e) {
+        return null;
+      }
+    };
+
+    const touchUserMeta = async (uid, extra = {}) => {
+      const existing = (await getUserMeta(uid)) || {
+        uid,
+        status: 'active',
+        expiresAt: null,
+        showAdBanner: null,
+        showSolarInsight: null,
+        aiScanEnabled: true,
+        dailyScanLimit: 10,
+        note: '',
+        createdAt: Date.now()
+      };
+      const updated = { ...existing, ...extra, lastSeen: Date.now() };
+      await KV.put(`meta:${uid}`, JSON.stringify(updated));
+      await addToIndex('users:index', uid);
+      return updated;
+    };
+
+    const resolveEffectiveConfig = (globalCfg, meta) => ({
+      showAdBanner: meta && typeof meta.showAdBanner === 'boolean' ? meta.showAdBanner : !!globalCfg.showAdBanner,
+      adText: globalCfg.adText || DEFAULT_CONFIG.adText,
+      adWhatsapp: globalCfg.adWhatsapp || DEFAULT_CONFIG.adWhatsapp,
+      showSolarInsight: meta && typeof meta.showSolarInsight === 'boolean' ? meta.showSolarInsight : globalCfg.showSolarInsight !== false,
+      announcement: globalCfg.announcement || '',
+      aiScanEnabled: meta ? meta.aiScanEnabled !== false : true,
+      accountStatus: meta ? meta.status || 'active' : 'active',
+      expiresAt: meta ? meta.expiresAt || null : null
+    });
+
+    const isAccountBlocked = (meta) => {
+      if (!meta) return null;
+      if (meta.status === 'suspended') return 'تم إيقاف هذا الحساب من الإدارة. تواصل معنا للتفعيل.';
+      if (meta.expiresAt && Date.now() > Number(meta.expiresAt)) return 'انتهت مدة صلاحية اشتراكك. تواصل معنا لتجديد التفعيل.';
+      return null;
+    };
+
+    const getAuthUid = async () => {
+      const authHeader = request.headers.get('Authorization') || '';
+      const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+      if (!token) return null;
+      return await KV.get(`token:${token}`);
+    };
+
+    const requireAdmin = () => {
+      const expected = String(env.ADMIN_KEY || '').trim();
+      if (!expected) return jsonRes({ ok: false, error: 'ADMIN_KEY غير مضاف في إعدادات Cloudflare Secrets' }, 503);
+      const got = String(request.headers.get('X-Admin-Key') || '').trim();
+      if (!got || got.length !== expected.length) return jsonRes({ ok: false, error: 'كلمة سر الإدارة غير صحيحة' }, 401);
+      let diff = 0;
+      for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ got.charCodeAt(i);
+      if (diff !== 0) return jsonRes({ ok: false, error: 'كلمة سر الإدارة غير صحيحة' }, 401);
+      return null;
+    };
+
+    const redeemInviteCode = async (rawCode, uid) => {
+      const code = String(rawCode || '').trim().toUpperCase();
+      if (!code) return { ok: false, error: 'أدخل كود التفعيل' };
+      const key = `invite:${code}`;
+      const invRaw = await KV.get(key);
+      if (!invRaw) return { ok: false, error: 'كود التفعيل غير موجود' };
+      const inv = JSON.parse(invRaw);
+      if (inv.revoked) return { ok: false, error: 'تم إلغاء هذا الرابط من الإدارة' };
+      if (inv.usedBy && inv.usedBy !== uid) return { ok: false, error: 'هذا الرابط أو الكود مستخدم مسبقاً من زبون آخر' };
+      if (inv.expiresAt && Date.now() > Number(inv.expiresAt) && inv.usedBy !== uid) {
+        return { ok: false, error: 'انتهت مدة صلاحية رابط التفعيل' };
+      }
+      if (!inv.usedBy) {
+        inv.usedBy = uid;
+        inv.usedAt = Date.now();
+        await KV.put(key, JSON.stringify(inv));
+      }
+      const planDays = Number(inv.planDays) || 0;
+      const newExpiry = planDays > 0 ? Date.now() + planDays * 86400000 : null;
+      const meta = await touchUserMeta(uid, {
+        status: 'active',
+        expiresAt: newExpiry,
+        inviteCode: code,
+        note: inv.note || ''
+      });
+      return { ok: true, invite: inv, meta };
+    };
+
+    // 0) Public Remote Config (hides ad banner by default)
+    if (path === '/api/config' && request.method === 'GET') {
+      const globalCfg = await getGlobalConfig();
+      const uid = await getAuthUid();
+      const meta = uid ? await getUserMeta(uid) : null;
+      return jsonRes({ ok: true, config: resolveEffectiveConfig(globalCfg, meta) });
+    }
+
+    // 1) Verify Invite Link/Code (public check before login)
+    if (path === '/api/invite/verify' && request.method === 'POST') {
+      try {
+        const { code } = await request.json();
+        const clean = String(code || '').trim().toUpperCase();
+        if (!clean) return jsonRes({ ok: false, error: 'الكود مفقود' }, 400);
+        const invRaw = await KV.get(`invite:${clean}`);
+        if (!invRaw) return jsonRes({ ok: false, error: 'رابط التفعيل غير صالح' }, 404);
+        const inv = JSON.parse(invRaw);
+        if (inv.revoked) return jsonRes({ ok: false, error: 'تم إلغاء هذا الرابط' }, 403);
+        if (inv.usedBy) return jsonRes({ ok: false, error: 'هذا الرابط استُخدم مسبقاً ولا يمكن فتحه عند شخص آخر' }, 403);
+        if (inv.expiresAt && Date.now() > Number(inv.expiresAt)) return jsonRes({ ok: false, error: 'انتهت مدة صلاحية هذا الرابط' }, 403);
+        return jsonRes({ ok: true, valid: true, planDays: inv.planDays || 0, expiresAt: inv.expiresAt, note: inv.note || '' });
+      } catch (e) {
+        return jsonRes({ ok: false, error: 'تعذّر التحقق من الكود' }, 500);
+      }
+    }
+
+    // 2) Redeem Invite Code for Logged-in User
+    if (path === '/api/invite/redeem' && request.method === 'POST') {
+      const uid = await getAuthUid();
+      if (!uid) return jsonRes({ ok: false, error: 'سجّل الدخول أولاً' }, 401);
+      const { code } = await request.json();
+      const res = await redeemInviteCode(code, uid);
+      if (!res.ok) return jsonRes(res, 403);
+      const globalCfg = await getGlobalConfig();
+      return jsonRes({ ok: true, config: resolveEffectiveConfig(globalCfg, res.meta) });
+    }
+
+    // 3) Phone + PIN Auth
     if (path === '/api/auth' && request.method === 'POST') {
       try {
-        const { phone, pin, initialData } = await request.json();
+        const { phone, pin, initialData, inviteCode } = await request.json();
         const cleanPhone = String(phone || '').replace(/\D/g, '');
         const cleanPin = String(pin || '').trim();
         if (cleanPhone.length < 6 || cleanPin.length < 4) {
           return jsonRes({ ok: false, error: 'رقم الهاتف أو الرمز السري غير صالح' }, 400);
         }
         const userKey = `user:phone:${cleanPhone}`;
-        const existingRaw = await env.KAHRABA_KV.get(userKey);
+        const existingRaw = await KV.get(userKey);
         if (existingRaw) {
           const user = JSON.parse(existingRaw);
           if (user.pin !== cleanPin) {
             return jsonRes({ ok: false, error: 'الرمز السري غير صحيح' }, 401);
           }
-          const dataRaw = await env.KAHRABA_KV.get(`data:${user.uid}`);
+          let meta = await touchUserMeta(user.uid, { phone: cleanPhone, shareId: user.shareId, provider: 'phone' });
+          if (inviteCode) {
+            const red = await redeemInviteCode(inviteCode, user.uid);
+            if (!red.ok) return jsonRes(red, 403);
+            meta = red.meta;
+          }
+          const blocked = isAccountBlocked(meta);
+          const dataRaw = await KV.get(`data:${user.uid}`);
+          const globalCfg = await getGlobalConfig();
           return jsonRes({
             ok: true,
             isNew: false,
             token: user.token,
             shareId: user.shareId,
+            blocked: blocked || null,
+            config: resolveEffectiveConfig(globalCfg, meta),
             data: dataRaw ? JSON.parse(dataRaw) : null
           });
         }
 
         const uid = 'u_' + crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+        if (inviteCode) {
+          const invRaw = await KV.get(`invite:${String(inviteCode).trim().toUpperCase()}`);
+          if (!invRaw) return jsonRes({ ok: false, error: 'كود التفعيل غير صالح' }, 403);
+          const inv = JSON.parse(invRaw);
+          if (inv.revoked || inv.usedBy || (inv.expiresAt && Date.now() > Number(inv.expiresAt))) {
+            return jsonRes({ ok: false, error: 'هذا الرابط غير متاح أو مستخدم مسبقاً' }, 403);
+          }
+        }
         const token = 'tk_' + crypto.randomUUID().replace(/-/g, '');
         const shareId = 'sh_' + crypto.randomUUID().replace(/-/g, '').slice(0, 10);
         const userObj = { uid, phone: cleanPhone, pin: cleanPin, token, shareId, createdAt: Date.now() };
-        await env.KAHRABA_KV.put(userKey, JSON.stringify(userObj));
-        await env.KAHRABA_KV.put(`token:${token}`, uid);
-        await env.KAHRABA_KV.put(`share:${shareId}`, uid);
-        if (initialData) await env.KAHRABA_KV.put(`data:${uid}`, JSON.stringify(initialData));
+        await KV.put(userKey, JSON.stringify(userObj));
+        await KV.put(`token:${token}`, uid);
+        await KV.put(`share:${shareId}`, uid);
+        if (initialData) await KV.put(`data:${uid}`, JSON.stringify(initialData));
+        let meta = await touchUserMeta(uid, { phone: cleanPhone, shareId, provider: 'phone', createdAt: Date.now() });
+        if (inviteCode) {
+          const red = await redeemInviteCode(inviteCode, uid);
+          if (red.ok) meta = red.meta;
+        }
+        const globalCfg = await getGlobalConfig();
 
-        return jsonRes({ ok: true, isNew: true, token, shareId, data: initialData || null });
+        return jsonRes({
+          ok: true,
+          isNew: true,
+          token,
+          shareId,
+          config: resolveEffectiveConfig(globalCfg, meta),
+          data: initialData || null
+        });
       } catch (e) {
         return jsonRes({ ok: false, error: 'خطأ في الخادم' }, 500);
       }
     }
 
-    // 2) Google Sign-In Auth (verifies Google ID token)
+    // 4) Google Sign-In Auth (verifies Google ID token)
     if (path === '/api/auth/google' && request.method === 'POST') {
       try {
-        const { idToken, initialData } = await request.json();
+        const { idToken, initialData, inviteCode } = await request.json();
         if (!idToken) return jsonRes({ ok: false, error: 'رمز Google مفقود' }, 400);
 
         const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`);
@@ -75,10 +270,17 @@ export default {
         if (!sub) return jsonRes({ ok: false, error: 'بيانات Google غير مكتملة' }, 401);
 
         const userKey = `user:google:${sub}`;
-        const existingRaw = await env.KAHRABA_KV.get(userKey);
+        const existingRaw = await KV.get(userKey);
         if (existingRaw) {
           const user = JSON.parse(existingRaw);
-          const dataRaw = await env.KAHRABA_KV.get(`data:${user.uid}`);
+          let meta = await touchUserMeta(user.uid, { email: user.email || email, name: user.name || name, shareId: user.shareId, provider: 'google' });
+          if (inviteCode) {
+            const red = await redeemInviteCode(inviteCode, user.uid);
+            if (!red.ok) return jsonRes(red, 403);
+            meta = red.meta;
+          }
+          const dataRaw = await KV.get(`data:${user.uid}`);
+          const globalCfg = await getGlobalConfig();
           return jsonRes({
             ok: true,
             isNew: false,
@@ -86,6 +288,8 @@ export default {
             shareId: user.shareId,
             email: user.email || email,
             name: user.name || name,
+            blocked: isAccountBlocked(meta),
+            config: resolveEffectiveConfig(globalCfg, meta),
             data: dataRaw ? JSON.parse(dataRaw) : null
           });
         }
@@ -94,52 +298,90 @@ export default {
         const token = 'tk_' + crypto.randomUUID().replace(/-/g, '');
         const shareId = 'sh_' + crypto.randomUUID().replace(/-/g, '').slice(0, 10);
         const userObj = { uid, googleSub: sub, email, name, token, shareId, createdAt: Date.now() };
-        await env.KAHRABA_KV.put(userKey, JSON.stringify(userObj));
-        await env.KAHRABA_KV.put(`token:${token}`, uid);
-        await env.KAHRABA_KV.put(`share:${shareId}`, uid);
-        if (initialData) await env.KAHRABA_KV.put(`data:${uid}`, JSON.stringify(initialData));
+        await KV.put(userKey, JSON.stringify(userObj));
+        await KV.put(`token:${token}`, uid);
+        await KV.put(`share:${shareId}`, uid);
+        if (initialData) await KV.put(`data:${uid}`, JSON.stringify(initialData));
+        let meta = await touchUserMeta(uid, { email, name, shareId, provider: 'google', createdAt: Date.now() });
+        if (inviteCode) {
+          const red = await redeemInviteCode(inviteCode, uid);
+          if (red.ok) meta = red.meta;
+        }
+        const globalCfg = await getGlobalConfig();
 
-        return jsonRes({ ok: true, isNew: true, token, shareId, email, name, data: initialData || null });
+        return jsonRes({
+          ok: true,
+          isNew: true,
+          token,
+          shareId,
+          email,
+          name,
+          config: resolveEffectiveConfig(globalCfg, meta),
+          data: initialData || null
+        });
       } catch (e) {
         return jsonRes({ ok: false, error: 'خطأ في تسجيل دخول Google' }, 500);
       }
     }
 
-    // 3) Sync User Data (GET / POST with Bearer token)
+    // 5) Sync User Data (GET / POST with Bearer token)
     if (path === '/api/data') {
-      const authHeader = request.headers.get('Authorization') || '';
-      const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-      if (!token) return jsonRes({ ok: false, error: 'غير مصرح' }, 401);
-      const uid = await env.KAHRABA_KV.get(`token:${token}`);
-      if (!uid) return jsonRes({ ok: false, error: 'انتهت الجلسة' }, 401);
+      const uid = await getAuthUid();
+      if (!uid) return jsonRes({ ok: false, error: 'غير مصرح' }, 401);
+      const meta = await touchUserMeta(uid);
+      const globalCfg = await getGlobalConfig();
+      const blocked = isAccountBlocked(meta);
 
       if (request.method === 'GET') {
-        const dataRaw = await env.KAHRABA_KV.get(`data:${uid}`);
-        return jsonRes({ ok: true, data: dataRaw ? JSON.parse(dataRaw) : null });
+        const dataRaw = await KV.get(`data:${uid}`);
+        return jsonRes({
+          ok: true,
+          shareId: meta.shareId || null,
+          blocked,
+          config: resolveEffectiveConfig(globalCfg, meta),
+          data: dataRaw ? JSON.parse(dataRaw) : null
+        });
       }
       if (request.method === 'POST') {
+        if (blocked) return jsonRes({ ok: false, error: blocked }, 403);
         const { data } = await request.json();
-        await env.KAHRABA_KV.put(`data:${uid}`, JSON.stringify(data));
-        return jsonRes({ ok: true });
+        await KV.put(`data:${uid}`, JSON.stringify(data));
+        return jsonRes({ ok: true, config: resolveEffectiveConfig(globalCfg, meta) });
       }
     }
 
-    // 4) Public Family Live View (?id=shareId)
+    // 6) Public Family Live View (?id=shareId) — always permanent & passwordless
     if (path === '/api/live' && request.method === 'GET') {
       const shareId = url.searchParams.get('id') || '';
       if (!shareId) return jsonRes({ ok: false, error: 'معرف مفقود' }, 400);
-      const uid = await env.KAHRABA_KV.get(`share:${shareId}`);
+      const uid = await KV.get(`share:${shareId}`);
       if (!uid) return jsonRes({ ok: false, error: 'الرابط غير موجود' }, 404);
-      const dataRaw = await env.KAHRABA_KV.get(`data:${uid}`);
+      const dataRaw = await KV.get(`data:${uid}`);
       if (!dataRaw) return jsonRes({ ok: false, error: 'لا توجد بيانات' }, 404);
       const data = JSON.parse(dataRaw);
       const meter = (data.meters || []).find(m => m.id === data.activeId) || (data.meters || [])[0] || null;
       return jsonRes({ ok: true, meter });
     }
 
-    // 5) AI Meter & Receipt OCR (/api/scan)
+    // 7) AI Meter & Receipt OCR (/api/scan) with per-user daily limit
     if (path === '/api/scan' && request.method === 'POST') {
       try {
+        const uid = await getAuthUid();
+        if (uid) {
+          const meta = await getUserMeta(uid);
+          if (meta) {
+            const blocked = isAccountBlocked(meta);
+            if (blocked) return jsonRes({ error: blocked }, 403);
+            if (meta.aiScanEnabled === false) return jsonRes({ error: 'ميزة تصوير العداد متوقفة لحسابك.' }, 403);
+            const limit = Number(meta.dailyScanLimit) || 10;
+            const day = new Date().toISOString().slice(0, 10);
+            const countKey = `scan:${uid}:${day}`;
+            const curCount = Number(await KV.get(countKey)) || 0;
+            if (curCount >= limit) return jsonRes({ error: `وصلت للحد اليومي (${limit} صور). حاول غداً.` }, 429);
+            await KV.put(countKey, String(curCount + 1), { expirationTtl: 86400 * 2 });
+          }
+        }
+
         const { base64, mimeType, mode } = await request.json();
         const prompt = mode === 'receipt'
           ? 'Read this Lebanese private generator electricity receipt. Return ONLY valid JSON: {"title":"string","currentMeter":number,"fixedFee":number,"kwhPrice":number}. If kwhPrice is not printed, calculate (billBeforeDiscount - fixedFee) / consumptionKwh rounded to 3 decimals.'
@@ -180,6 +422,106 @@ export default {
         return jsonRes({ error: lastErr }, 502);
       } catch (e) {
         return jsonRes({ error: 'scan_failed' }, 500);
+      }
+    }
+
+    // =========================================================================
+    // 8) PRIVATE ADMIN ENDPOINTS (Protected by ADMIN_KEY Secret)
+    // =========================================================================
+    if (path.startsWith('/api/admin/')) {
+      const authErr = requireAdmin();
+      if (authErr) return authErr;
+
+      if (path === '/api/admin/overview' && request.method === 'GET') {
+        const config = await getGlobalConfig();
+        const uids = await getIndex('users:index');
+        const users = [];
+        for (const uid of uids.slice(0, 150)) {
+          const meta = await getUserMeta(uid);
+          if (!meta) continue;
+          const dRaw = await KV.get(`data:${uid}`);
+          let meterCount = 0;
+          try { if (dRaw) meterCount = (JSON.parse(dRaw).meters || []).length; } catch (e) {}
+          users.push({ ...meta, meterCount });
+        }
+        const codes = await getIndex('invites:index');
+        const invites = [];
+        for (const code of codes.slice(0, 100)) {
+          const raw = await KV.get(`invite:${code}`);
+          if (raw) invites.push(JSON.parse(raw));
+        }
+        return jsonRes({ ok: true, config, users, invites });
+      }
+
+      if (path === '/api/admin/config' && request.method === 'POST') {
+        const body = await request.json();
+        const cur = await getGlobalConfig();
+        const next = {
+          showAdBanner: typeof body.showAdBanner === 'boolean' ? body.showAdBanner : cur.showAdBanner,
+          adText: typeof body.adText === 'string' ? body.adText.slice(0, 120) : cur.adText,
+          adWhatsapp: typeof body.adWhatsapp === 'string' ? body.adWhatsapp.slice(0, 180) : cur.adWhatsapp,
+          showSolarInsight: typeof body.showSolarInsight === 'boolean' ? body.showSolarInsight : cur.showSolarInsight,
+          announcement: typeof body.announcement === 'string' ? body.announcement.slice(0, 200) : cur.announcement
+        };
+        await KV.put('config:global', JSON.stringify(next));
+        return jsonRes({ ok: true, config: next });
+      }
+
+      if (path === '/api/admin/user' && request.method === 'POST') {
+        const body = await request.json();
+        const uid = String(body.uid || '').trim();
+        if (!uid) return jsonRes({ ok: false, error: 'uid مفقود' }, 400);
+        const cur = await getUserMeta(uid);
+        if (!cur) return jsonRes({ ok: false, error: 'المستخدم غير موجود' }, 404);
+        const patch = {};
+        if (body.status === 'active' || body.status === 'suspended') patch.status = body.status;
+        if (body.showAdBanner === null || typeof body.showAdBanner === 'boolean') patch.showAdBanner = body.showAdBanner;
+        if (body.showSolarInsight === null || typeof body.showSolarInsight === 'boolean') patch.showSolarInsight = body.showSolarInsight;
+        if (typeof body.aiScanEnabled === 'boolean') patch.aiScanEnabled = body.aiScanEnabled;
+        if (Number.isFinite(Number(body.dailyScanLimit)) && Number(body.dailyScanLimit) >= 0) patch.dailyScanLimit = Math.round(Number(body.dailyScanLimit));
+        if (typeof body.note === 'string') patch.note = body.note.slice(0, 120);
+        if (body.clearExpiry) patch.expiresAt = null;
+        else if (Number(body.addDays) > 0) {
+          const base = cur.expiresAt && Number(cur.expiresAt) > Date.now() ? Number(cur.expiresAt) : Date.now();
+          patch.expiresAt = base + Number(body.addDays) * 86400000;
+        }
+        const updated = { ...cur, ...patch };
+        await KV.put(`meta:${uid}`, JSON.stringify(updated));
+        return jsonRes({ ok: true, user: updated });
+      }
+
+      if (path === '/api/admin/invite' && request.method === 'POST') {
+        const body = await request.json();
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        let code = '';
+        for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+        const validHours = Math.max(1, Math.min(720, Number(body.validHours) || 24));
+        const planDays = Math.max(0, Math.min(3650, Number(body.planDays) || 30));
+        const inv = {
+          code,
+          note: String(body.note || '').trim().slice(0, 80),
+          validHours,
+          planDays,
+          createdAt: Date.now(),
+          expiresAt: Date.now() + validHours * 3600000,
+          usedBy: null,
+          usedAt: null,
+          revoked: false
+        };
+        await KV.put(`invite:${code}`, JSON.stringify(inv));
+        await addToIndex('invites:index', code);
+        return jsonRes({ ok: true, invite: inv });
+      }
+
+      if (path === '/api/admin/invite/revoke' && request.method === 'POST') {
+        const { code } = await request.json();
+        const clean = String(code || '').trim().toUpperCase();
+        const raw = await KV.get(`invite:${clean}`);
+        if (!raw) return jsonRes({ ok: false, error: 'الكود غير موجود' }, 404);
+        const inv = JSON.parse(raw);
+        inv.revoked = true;
+        await KV.put(`invite:${clean}`, JSON.stringify(inv));
+        return jsonRes({ ok: true, invite: inv });
       }
     }
 

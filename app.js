@@ -33,6 +33,38 @@
   function loadAppData() { try { const raw = localStorage.getItem(STORAGE_KEY); if (raw) { const p = JSON.parse(raw); if (p && Array.isArray(p.meters) && p.meters.length) return p; } } catch (e) {} return null; }
   function saveLocalOnly() { try { if (appData) localStorage.setItem(STORAGE_KEY, JSON.stringify(appData)); } catch (e) {} }
   function setCloudBadge(txt) { const el = document.getElementById('cloudBadge'); if (el) el.textContent = txt; }
+  let pendingInvite = null;
+  try { pendingInvite = sessionStorage.getItem('kahraba_pending_invite') || null; } catch (e) {}
+  function setPendingInvite(code) {
+    pendingInvite = code || null;
+    try { if (pendingInvite) sessionStorage.setItem('kahraba_pending_invite', pendingInvite); else sessionStorage.removeItem('kahraba_pending_invite'); } catch (e) {}
+  }
+  function applyRemoteConfig(cfg) {
+    if (!cfg) return;
+    const ad = document.getElementById('adSlotBanner');
+    if (ad) {
+      ad.classList.toggle('hidden', !cfg.showAdBanner);
+      const t = document.getElementById('adSlotText');
+      if (t && cfg.adText) t.textContent = cfg.adText;
+      const l = document.getElementById('adSlotLink');
+      if (l && cfg.adWhatsapp) l.href = cfg.adWhatsapp;
+    }
+    const sol = document.getElementById('solarInsightBox');
+    if (sol) sol.classList.toggle('hidden', cfg.showSolarInsight === false);
+    const ann = document.getElementById('globalAnnouncement');
+    if (ann) {
+      if (cfg.announcement) { ann.textContent = cfg.announcement; ann.classList.remove('hidden'); }
+      else { ann.classList.add('hidden'); }
+    }
+  }
+  async function loadRemoteConfig() {
+    try {
+      const headers = authSession && authSession.token ? { Authorization: `Bearer ${authSession.token}` } : {};
+      const res = await fetch(`${API_URL}/api/config`, { headers });
+      const json = await res.json();
+      if (json && json.ok && json.config) applyRemoteConfig(json.config);
+    } catch (e) {}
+  }
 
   async function syncToCloud() {
     saveLocalOnly();
@@ -44,7 +76,10 @@
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authSession.token}` },
         body: JSON.stringify({ data: appData })
       });
-      setCloudBadge(res.ok ? 'محفوظ بالسحابة ✓' : 'تعذّر الحفظ');
+      const sj = await res.json().catch(() => ({}));
+      if (sj && sj.config) applyRemoteConfig(sj.config);
+      if (res.status === 403 && sj && sj.error) { showToast(sj.error, 'error'); setCloudBadge('الحساب موقوف / منتهي'); }
+      else setCloudBadge(res.ok ? 'محفوظ بالسحابة ✓' : 'تعذّر الحفظ');
     } catch (e) { setCloudBadge('حفظ مؤقت بالجهاز'); }
   }
 
@@ -55,6 +90,8 @@
       const res = await fetch(`${API_URL}/api/data`, { headers: { Authorization: `Bearer ${authSession.token}` } });
       if (res.status === 401) { saveAuth(null); setCloudBadge('حفظ محلي'); return; }
       const json = await res.json();
+      if (json.ok && json.config) applyRemoteConfig(json.config);
+      if (json.blocked) showToast(json.blocked, 'error');
       if (json.ok && json.shareId) { authSession.shareId = json.shareId; saveAuth(authSession); }
       if (json.ok && json.data && Array.isArray(json.data.meters) && json.data.meters.length) {
         appData = json.data; saveLocalOnly(); renderApp();
@@ -161,9 +198,11 @@
 
   async function scanPhotoWithAI(file, mode) {
     const base64 = await compressImage(file);
+    const scanHeaders = { 'Content-Type': 'application/json' };
+    if (authSession && authSession.token) scanHeaders.Authorization = `Bearer ${authSession.token}`;
     const res = await fetch(`${API_URL}/api/scan`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: scanHeaders,
       body: JSON.stringify({ base64, mimeType: 'image/jpeg', mode })
     });
     const data = await res.json();
@@ -560,10 +599,12 @@
     const btn = document.getElementById('authSubmitBtn'); btn.textContent = 'جاري التحقق...'; btn.disabled = true;
     try {
       const existingLocal = loadAppData();
-      const res = await fetch(`${API_URL}/api/auth`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, pin, initialData: existingLocal }) });
+      const res = await fetch(`${API_URL}/api/auth`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, pin, initialData: existingLocal, inviteCode: pendingInvite || undefined }) });
       const json = await res.json();
       if (!json.ok) { showToast(json.error || 'خطأ في الدخول', 'error'); }
       else {
+        setPendingInvite(null);
+        if (json.config) applyRemoteConfig(json.config);
         saveAuth({ token: json.token, shareId: json.shareId, phone });
         if (json.data && Array.isArray(json.data.meters) && json.data.meters.length) {
           appData = json.data; saveLocalOnly(); showScreen('mainApp'); renderApp();
@@ -592,10 +633,12 @@
       const res = await fetch(`${API_URL}/api/auth/google`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken: response.credential, initialData: existingLocal })
+        body: JSON.stringify({ idToken: response.credential, initialData: existingLocal, inviteCode: pendingInvite || undefined })
       });
       const json = await res.json();
       if (!json.ok) { showToast(json.error || 'تعذّر الدخول بحساب Google', 'error'); return; }
+      setPendingInvite(null);
+      if (json.config) applyRemoteConfig(json.config);
       saveAuth({ token: json.token, shareId: json.shareId, email: json.email, name: json.name });
       if (json.data && Array.isArray(json.data.meters) && json.data.meters.length) {
         appData = json.data; saveLocalOnly(); showScreen('mainApp'); renderApp();
@@ -941,11 +984,50 @@
 
   authSession = loadAuth();
   appData = loadAppData();
+  const inviteParam = params.get('invite');
   if (appData && appData.meters.length) {
     showScreen('mainApp'); renderApp();
     if (authSession && authSession.token) pullFromCloud();
   } else {
     showScreen('setup');
     if (authSession && authSession.token) pullFromCloud();
+  }
+  loadRemoteConfig();
+
+  if (inviteParam) {
+    (async () => {
+      try {
+        const vr = await fetch(`${API_URL}/api/invite/verify`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: inviteParam })
+        });
+        const vj = await vr.json();
+        if (!vj.ok) {
+          setPendingInvite(null);
+          openModal({ title: 'رابط التفعيل غير متاح', bodyHtml: `<p class="text-rose-600 font-bold">${esc(vj.error || 'هذا الرابط غير صالح أو تم استخدامه مسبقاً.')}</p>`, confirmLabel: 'حسناً', hideCancel: true });
+          return;
+        }
+        if (authSession && authSession.token) {
+          const rr = await fetch(`${API_URL}/api/invite/redeem`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authSession.token}` },
+            body: JSON.stringify({ code: inviteParam })
+          });
+          const rj = await rr.json();
+          if (rj.ok) {
+            setPendingInvite(null);
+            if (rj.config) applyRemoteConfig(rj.config);
+            showToast('تم تفعيل اشتراكك بنجاح ✓', 'success');
+          } else {
+            showToast(rj.error || 'تعذّر تفعيل الكود', 'error');
+          }
+        } else {
+          setPendingInvite(inviteParam.toUpperCase());
+          initGoogleSignIn();
+          showScreen('auth');
+          showToast(`رابط تفعيل صالح (${vj.planDays || 30} يوم) — سجّل حسابك لتفعيله`, 'success');
+        }
+      } catch (e) {}
+    })();
   }
 })();
