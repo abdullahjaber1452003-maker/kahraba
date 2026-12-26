@@ -65,7 +65,8 @@ export default {
       const existing = (await getUserMeta(uid)) || {
         uid,
         status: 'active',
-        expiresAt: null,
+        expiresAt: Date.now() + 3 * 86400000, // 3-day free trial
+        isTrial: true,
         showAdBanner: null,
         showSolarInsight: null,
         aiScanEnabled: true,
@@ -87,13 +88,18 @@ export default {
       announcement: globalCfg.announcement || '',
       aiScanEnabled: meta ? meta.aiScanEnabled !== false : true,
       accountStatus: meta ? meta.status || 'active' : 'active',
-      expiresAt: meta ? meta.expiresAt || null : null
+      expiresAt: meta ? meta.expiresAt || null : null,
+      isTrial: meta && !meta.isPro ? !!meta.isTrial : false,
+      isPro: meta ? !!meta.isPro : false,
+      pricePerMeter: 1,
+      yearlyPerMeter: 12,
+      whishNumber: '79117048'
     });
 
     const isAccountBlocked = (meta) => {
-      if (!meta) return null;
+      if (!meta || meta.isPro) return null;
       if (meta.status === 'suspended') return 'تم إيقاف هذا الحساب من الإدارة. تواصل معنا للتفعيل.';
-      if (meta.expiresAt && Date.now() > Number(meta.expiresAt)) return 'انتهت مدة صلاحية اشتراكك. تواصل معنا لتجديد التفعيل.';
+      if (meta.expiresAt && Date.now() > Number(meta.expiresAt)) return 'انتهت الفترة المجانية (3 أيام). الاشتراك سنة كاملة ($12/عداد) عبر Whish Money على الرقم 79117048.';
       return null;
     };
 
@@ -132,13 +138,16 @@ export default {
         inv.usedAt = Date.now();
         await KV.put(key, JSON.stringify(inv));
       }
-      const planDays = Number(inv.planDays) || 0;
+      const planDays = inv.planDays !== undefined ? Number(inv.planDays) : 3;
       const newExpiry = planDays > 0 ? Date.now() + planDays * 86400000 : null;
       const meta = await touchUserMeta(uid, {
         status: 'active',
         expiresAt: newExpiry,
+        isTrial: planDays === 3,
         inviteCode: code,
-        note: inv.note || ''
+        name: inv.name || '',
+        phone: inv.phone || '',
+        note: inv.note || inv.name || ''
       });
       return { ok: true, invite: inv, meta };
     };
@@ -475,15 +484,17 @@ export default {
         if (!cur) return jsonRes({ ok: false, error: 'المستخدم غير موجود' }, 404);
         const patch = {};
         if (body.status === 'active' || body.status === 'suspended') patch.status = body.status;
+        if (typeof body.isPro === 'boolean') { patch.isPro = body.isPro; if (body.isPro) { patch.expiresAt = null; patch.isTrial = false; patch.status = 'active'; } }
         if (body.showAdBanner === null || typeof body.showAdBanner === 'boolean') patch.showAdBanner = body.showAdBanner;
         if (body.showSolarInsight === null || typeof body.showSolarInsight === 'boolean') patch.showSolarInsight = body.showSolarInsight;
         if (typeof body.aiScanEnabled === 'boolean') patch.aiScanEnabled = body.aiScanEnabled;
         if (Number.isFinite(Number(body.dailyScanLimit)) && Number(body.dailyScanLimit) >= 0) patch.dailyScanLimit = Math.round(Number(body.dailyScanLimit));
         if (typeof body.note === 'string') patch.note = body.note.slice(0, 120);
-        if (body.clearExpiry) patch.expiresAt = null;
+        if (body.clearExpiry) { patch.expiresAt = null; patch.isTrial = false; }
         else if (Number(body.addDays) > 0) {
           const base = cur.expiresAt && Number(cur.expiresAt) > Date.now() ? Number(cur.expiresAt) : Date.now();
           patch.expiresAt = base + Number(body.addDays) * 86400000;
+          patch.isTrial = false;
         }
         const updated = { ...cur, ...patch };
         await KV.put(`meta:${uid}`, JSON.stringify(updated));
@@ -496,10 +507,14 @@ export default {
         let code = '';
         for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
         const validHours = Math.max(1, Math.min(720, Number(body.validHours) || 24));
-        const planDays = Math.max(0, Math.min(3650, Number(body.planDays) || 30));
+        const planDays = body.planDays !== undefined ? Math.max(0, Math.min(3650, Number(body.planDays))) : 3;
+        const rawPhone = String(body.phone || '').replace(/\D/g, '');
+        const cleanName = String(body.name || body.note || '').trim().slice(0, 80);
         const inv = {
           code,
-          note: String(body.note || '').trim().slice(0, 80),
+          name: cleanName,
+          phone: rawPhone,
+          note: cleanName,
           validHours,
           planDays,
           createdAt: Date.now(),

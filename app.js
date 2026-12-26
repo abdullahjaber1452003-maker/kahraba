@@ -53,7 +53,19 @@
     if (sol) sol.classList.toggle('hidden', cfg.showSolarInsight === false);
     const ann = document.getElementById('globalAnnouncement');
     if (ann) {
-      if (cfg.announcement) { ann.textContent = cfg.announcement; ann.classList.remove('hidden'); }
+      let msg = cfg.announcement || '';
+      if (!cfg.isPro && cfg.expiresAt) {
+        const diffDays = Math.ceil((Number(cfg.expiresAt) - Date.now()) / 86400000);
+        const mCount = (appData && Array.isArray(appData.meters)) ? appData.meters.length : 1;
+        const yearlyUsd = Math.max(1, mCount) * (Number(cfg.yearlyPerMeter) || 12);
+        const whish = cfg.whishNumber || '79117048';
+        if (diffDays <= 0) {
+          msg = `⚠️ انتهت الفترة المجانية (3 أيام). اشتراك سنة كاملة: $${yearlyUsd} ($12 × ${mCount} عداد) عبر Whish Money على الرقم ${whish} ثم أرسل الإيصال على واتساب.`;
+        } else if (cfg.isTrial) {
+          msg = `⏳ فترة تجريبية مجانية: بقي ${diffDays} يوم • بعدها $${yearlyUsd}/سنة ($12 لكل عداد) عبر Whish Money: ${whish}.`;
+        }
+      }
+      if (msg) { ann.textContent = msg; ann.classList.remove('hidden'); }
       else { ann.classList.add('hidden'); }
     }
   }
@@ -603,9 +615,20 @@
       const json = await res.json();
       if (!json.ok) { showToast(json.error || 'خطأ في الدخول', 'error'); }
       else {
+        const usedInv = !!pendingInvite;
         setPendingInvite(null);
         if (json.config) applyRemoteConfig(json.config);
         saveAuth({ token: json.token, shareId: json.shareId, phone });
+        if (usedInv) {
+          const mainUrl = window.location.origin + window.location.pathname;
+          try { history.replaceState({}, '', mainUrl); } catch (e) {}
+          setTimeout(() => openModal({
+            title: 'تم تفعيل حسابك بنجاح 🎉',
+            bodyHtml: `<p class="mb-2 font-bold text-emerald-700 dark:text-emerald-400">رابط التفعيل أصبح منتهي الصلاحية الآن ولا يعمل مرة أخرى.</p><p class="text-xs text-slate-600 dark:text-slate-300 mb-3">احفظ رابط الموقع الرئيسي عندك (أو أضفه للشاشة الرئيسية) حتى تفتح حسابك دائماً:</p><div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs num break-all font-bold">${esc(mainUrl)}</div><p class="text-[11px] text-slate-500 mt-2">لديك 3 أيام تجربة مجانية، وبعدها اشتراك سنة واحدة ($12 لكل عداد) عبر Whish Money على الرقم 79117048.</p>`,
+            confirmLabel: 'نسخ رابط الموقع', hideCancel: true,
+            onConfirm: () => copyText(mainUrl, 'تم نسخ رابط الموقع الرئيسي ✓')
+          }), 300);
+        }
         if (json.data && Array.isArray(json.data.meters) && json.data.meters.length) {
           appData = json.data; saveLocalOnly(); showScreen('mainApp'); renderApp();
         } else if (existingLocal) {
@@ -701,7 +724,7 @@
 
   document.getElementById('addMeterBtn').addEventListener('click', () => {
     openModal({
-      title: 'إضافة اشتراك / عداد جديد',
+      title: 'إضافة اشتراك / عداد جديد ($12/سنة بعد التجربة)',
       bodyHtml: `<div class="space-y-3"><div><label class="block text-xs font-bold mb-1">اسم الاشتراك</label><input id="nmTitle" type="text" placeholder="اشتراك المحل" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold" /></div><div class="grid grid-cols-2 gap-2"><div><label class="block text-xs font-bold mb-1">العداد السابق</label><input id="nmStart" type="number" step="any" placeholder="1000" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-extrabold num" /></div><div><label class="block text-xs font-bold mb-1">سعر الكيلو ($)</label><input id="nmRate" type="number" step="any" value="0.65" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold num" /></div></div></div>`,
       confirmLabel: 'إضافة',
       onConfirm: () => {
@@ -1015,9 +1038,16 @@
           });
           const rj = await rr.json();
           if (rj.ok) {
+            const mainUrl = window.location.origin + window.location.pathname;
             setPendingInvite(null);
+            try { history.replaceState({}, '', mainUrl); } catch (e) {}
             if (rj.config) applyRemoteConfig(rj.config);
-            showToast('تم تفعيل اشتراكك بنجاح ✓', 'success');
+            openModal({
+              title: 'تم تفعيل حسابك بنجاح 🎉',
+              bodyHtml: `<p class="mb-2 font-bold text-emerald-700 dark:text-emerald-400">هذا الرابط أصبح منتهي الصلاحية الآن ولا يمكن استخدامه مرة أخرى.</p><p class="text-xs text-slate-600 dark:text-slate-300 mb-3">احفظ رابط الموقع الرئيسي عندك لتفتحه دائماً:</p><div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs num break-all font-bold">${esc(mainUrl)}</div>`,
+              confirmLabel: 'نسخ رابط الموقع', hideCancel: true,
+              onConfirm: () => copyText(mainUrl, 'تم نسخ رابط الموقع الرئيسي ✓')
+            });
           } else {
             showToast(rj.error || 'تعذّر تفعيل الكود', 'error');
           }
