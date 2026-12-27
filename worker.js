@@ -31,7 +31,8 @@ export default {
       pricePerMeterYear: 1,
       whishNumber: '79117048',
       supportWhatsapp: '96179117048',
-      paymentNote: ''
+      paymentNote: '',
+      referralBonusDays: 30
     };
 
     const getGlobalConfig = async () => {
@@ -43,6 +44,7 @@ export default {
         merged.pricePerMeterYear = Math.max(0, Number.isFinite(Number(merged.pricePerMeterYear)) ? Number(merged.pricePerMeterYear) : 1);
         merged.whishNumber = String(merged.whishNumber || '79117048').trim();
         merged.supportWhatsapp = String(merged.supportWhatsapp || '96179117048').replace(/\D/g, '') || '96179117048';
+        merged.referralBonusDays = Math.max(0, Math.min(365, Number.isFinite(Number(merged.referralBonusDays)) ? Number(merged.referralBonusDays) : 30));
         return merged;
       } catch (e) {
         return { ...DEFAULT_CONFIG };
@@ -95,6 +97,125 @@ export default {
       arr.unshift(rec);
       await KV.put('payments:log', JSON.stringify(arr.slice(0, 500)));
       return rec;
+    };
+
+    
+    // v9: Referral System helpers
+    const REF_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const genRefCode = () => {
+      const arr = new Uint8Array(6);
+      crypto.getRandomValues(arr);
+      let s = 'KH';
+      for (let i = 0; i < 6; i++) s += REF_CHARS[arr[i] % REF_CHARS.length];
+      return s;
+    };
+
+    const getReferrals = async () => {
+      try {
+        const raw = await KV.get('referrals:log');
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr : [];
+      } catch (e) {
+        return [];
+      }
+    };
+
+    const ensureReferralCode = async (uid, meta) => {
+      if (meta && meta.referralCode) return meta.referralCode;
+      let code = genRefCode();
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const taken = await KV.get(`refcode:${code}`);
+        if (!taken) break;
+        code = genRefCode();
+      }
+      await KV.put(`refcode:${code}`, uid);
+      const nextMeta = { ...(meta || {}), referralCode: code };
+      await KV.put(`meta:${uid}`, JSON.stringify(nextMeta));
+      return code;
+    };
+
+    const applyReferralBonus = async (newUid, rawRefCode, globalCfg, newLabel) => {
+      const bonusDays = Math.max(0, Number(globalCfg.referralBonusDays) ?? 30);
+      const code = String(rawRefCode || '').trim().toUpperCase();
+      if (!code || bonusDays <= 0) return { ok: false, skipped: true };
+      const referrerUid = await KV.get(`refcode:${code}`);
+      if (!referrerUid || referrerUid === newUid) return { ok: false, error: 'invalid_ref' };
+
+      const newMeta = (await getUserMeta(newUid)) || {};
+      if (newMeta.referredBy) return { ok: false, error: 'already_referred' };
+
+      const now = Date.now();
+      const addMs = bonusDays * 86400000;
+
+      // 1) Grant bonus to new user (extend first meter if exists, else save pendingRefBonusDays)
+      const nextNewMeta = { ...newMeta, referredBy: referrerUid, referredByCode: code };
+      const newDataRaw = await KV.get(`data:${newUid}`);
+      let newApplied = false;
+      if (newDataRaw) {
+        try {
+          const newMeters = JSON.parse(newDataRaw).meters || [];
+          const syncedNew = syncMeterBilling(nextNewMeta, newMeters, globalCfg);
+          nextNewMeta.meterBilling = syncedNew.meterBilling;
+          const firstId = Object.keys(nextNewMeta.meterBilling).find(id => !nextNewMeta.meterBilling[id].removed);
+          if (firstId) {
+            const curExp = Number(nextNewMeta.meterBilling[firstId].expiresAt || now);
+            nextNewMeta.meterBilling[firstId] = {
+              ...nextNewMeta.meterBilling[firstId],
+              expiresAt: Math.max(now, curExp) + addMs
+            };
+            newApplied = true;
+          }
+        } catch (e) {}
+      }
+      if (!newApplied) {
+        nextNewMeta.pendingRefBonusDays = (Number(nextNewMeta.pendingRefBonusDays) || 0) + bonusDays;
+      }
+      await KV.put(`meta:${newUid}`, JSON.stringify(nextNewMeta));
+
+      // 2) Grant bonus to referrer's first active meter + increment counters
+      const refMeta = (await getUserMeta(referrerUid)) || {};
+      const nextRefMeta = {
+        ...refMeta,
+        referralCount: (Number(refMeta.referralCount) || 0) + 1,
+        referralBonusDaysTotal: (Number(refMeta.referralBonusDaysTotal) || 0) + bonusDays
+      };
+      const refDataRaw = await KV.get(`data:${referrerUid}`);
+      let refApplied = false;
+      if (refDataRaw) {
+        try {
+          const refMeters = JSON.parse(refDataRaw).meters || [];
+          const syncedRef = syncMeterBilling(nextRefMeta, refMeters, globalCfg);
+          nextRefMeta.meterBilling = syncedRef.meterBilling;
+          const firstRefId = Object.keys(nextRefMeta.meterBilling).find(id => !nextRefMeta.meterBilling[id].removed);
+          if (firstRefId) {
+            const curExp = Number(nextRefMeta.meterBilling[firstRefId].expiresAt || now);
+            nextRefMeta.meterBilling[firstRefId] = {
+              ...nextRefMeta.meterBilling[firstRefId],
+              expiresAt: Math.max(now, curExp) + addMs
+            };
+            refApplied = true;
+          }
+        } catch (e) {}
+      }
+      if (!refApplied) {
+        nextRefMeta.pendingRefBonusDays = (Number(nextRefMeta.pendingRefBonusDays) || 0) + bonusDays;
+      }
+      await KV.put(`meta:${referrerUid}`, JSON.stringify(nextRefMeta));
+
+      // 3) Log referral event
+      const logArr = await getReferrals();
+      logArr.unshift({
+        id: 'ref_' + crypto.randomUUID().replace(/-/g, '').slice(0, 10),
+        code,
+        referrerUid,
+        referrerLabel: String(refMeta.name || refMeta.phone || refMeta.email || referrerUid).slice(0, 60),
+        newUid,
+        newLabel: String(newLabel || newUid).slice(0, 60),
+        bonusDays,
+        createdAt: now
+      });
+      await KV.put('referrals:log', JSON.stringify(logArr.slice(0, 500)));
+      return { ok: true, bonusDays, newMeta: nextNewMeta };
     };
 
     const getUserMeta = async (uid) => {
@@ -154,13 +275,15 @@ export default {
         const title = (m.settings && m.settings.title) ? String(m.settings.title).slice(0, 60) : '';
         if (!mb[m.id]) {
           // Each meter independently receives its own free trial period
+          const extraBonus = Math.max(0, Number(meta && meta.pendingRefBonusDays) || 0);
           mb[m.id] = {
             createdAt: now,
-            expiresAt: now + trialDays * 86400000,
+            expiresAt: now + (trialDays + extraBonus) * 86400000,
             paid: false,
             removed: false,
             title
           };
+          if (extraBonus > 0 && meta) meta.pendingRefBonusDays = 0;
           changed = true;
         } else {
           const next = { ...mb[m.id] };
@@ -264,7 +387,11 @@ export default {
         dueMetersCount: mSum.dueCount,
         dueAmountUsd: mSum.dueUsd,
         userName: meta ? (meta.name || '') : '',
-        userPhone: meta ? (meta.phone || '') : ''
+        userPhone: meta ? (meta.phone || '') : '',
+        referralBonusDays: globalCfg.referralBonusDays,
+        referralCode: meta ? (meta.referralCode || '') : '',
+        referralCount: meta ? (Number(meta.referralCount) || 0) : 0,
+        referralBonusDaysTotal: meta ? (Number(meta.referralBonusDaysTotal) || 0) : 0
       };
     };
 
@@ -377,7 +504,7 @@ export default {
     if (path === '/api/auth' && request.method === 'POST') {
       try {
         const globalCfg = await getGlobalConfig();
-        const { phone, pin, initialData, inviteCode } = await request.json();
+        const { phone, pin, initialData, inviteCode, refCode } = await request.json();
         const cleanPhone = String(phone || '').replace(/\D/g, '');
         const cleanPin = String(pin || '').trim();
         if (cleanPhone.length < 7 || cleanPin.length < 4) {
@@ -461,6 +588,12 @@ export default {
         } else {
           meta = await touchUserMeta(uid, { phone: cleanPhone });
         }
+        if (refCode) {
+          const refRes = await applyReferralBonus(uid, refCode, globalCfg, cleanPhone);
+          if (refRes.ok && refRes.newMeta) meta = refRes.newMeta;
+        }
+        const myRefCode = await ensureReferralCode(uid, meta);
+        meta = { ...meta, referralCode: myRefCode };
         return jsonRes({
           ok: true,
           isNew: true,
@@ -479,7 +612,7 @@ export default {
     if (path === '/api/auth/google' && request.method === 'POST') {
       try {
         const globalCfg = await getGlobalConfig();
-        const { idToken, initialData, inviteCode } = await request.json();
+        const { idToken, initialData, inviteCode, refCode } = await request.json();
         if (!idToken) return jsonRes({ ok: false, error: 'idToken مفقود' }, 400);
 
         const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`);
@@ -528,6 +661,12 @@ export default {
         } else {
           meta = await touchUserMeta(uid, { email, name });
         }
+        if (refCode) {
+          const refRes = await applyReferralBonus(uid, refCode, globalCfg, email || name);
+          if (refRes.ok && refRes.newMeta) meta = refRes.newMeta;
+        }
+        const myGRefCode = await ensureReferralCode(uid, meta);
+        meta = { ...meta, referralCode: myGRefCode };
         return jsonRes({
           ok: true,
           isNew: true,
@@ -541,6 +680,23 @@ export default {
       } catch (e) {
         return jsonRes({ ok: false, error: 'google_auth_failed' }, 500);
       }
+    }
+
+        // 4b) Referral Info (authenticated)
+    if (path === '/api/referral' && request.method === 'GET') {
+      const uid = await getAuthUid();
+      if (!uid) return jsonRes({ ok: false, error: 'unauthorized' }, 401);
+      const globalCfg = await getGlobalConfig();
+      const meta = (await getUserMeta(uid)) || {};
+      const referralCode = await ensureReferralCode(uid, meta);
+      return jsonRes({
+        ok: true,
+        referralCode,
+        referralCount: Number(meta.referralCount) || 0,
+        referralBonusDaysTotal: Number(meta.referralBonusDaysTotal) || 0,
+        referralBonusDays: globalCfg.referralBonusDays,
+        referredBy: !!meta.referredBy
+      });
     }
 
     // 5) Sync User Data (GET / POST with Bearer token)
@@ -730,7 +886,8 @@ export default {
           if (raw) invites.push(JSON.parse(raw));
         }
         const payments = await getPayments();
-        return jsonRes({ ok: true, config: globalCfg, users, invites, payments });
+        const referrals = await getReferrals();
+        return jsonRes({ ok: true, config: globalCfg, users, invites, payments, referrals });
       }
 
       if (path === '/api/admin/config' && request.method === 'POST') {
@@ -745,7 +902,8 @@ export default {
           pricePerMeterYear: body.pricePerMeterYear !== undefined ? Math.max(0, Number(body.pricePerMeterYear) || 0) : globalCfg.pricePerMeterYear,
           whishNumber: typeof body.whishNumber === 'string' ? body.whishNumber.trim().slice(0, 30) : globalCfg.whishNumber,
           supportWhatsapp: typeof body.supportWhatsapp === 'string' ? body.supportWhatsapp.replace(/\D/g, '').slice(0, 20) : globalCfg.supportWhatsapp,
-          paymentNote: typeof body.paymentNote === 'string' ? body.paymentNote.slice(0, 220) : globalCfg.paymentNote
+          paymentNote: typeof body.paymentNote === 'string' ? body.paymentNote.slice(0, 220) : globalCfg.paymentNote,
+          referralBonusDays: body.referralBonusDays !== undefined ? Math.max(0, Math.min(365, Number(body.referralBonusDays) || 0)) : globalCfg.referralBonusDays
         };
         await KV.put('config:global', JSON.stringify(next));
         return jsonRes({ ok: true, config: next });

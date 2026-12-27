@@ -46,7 +46,7 @@
           <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center text-xl font-black shrink-0">⚡</div>
           <div>
             <div class="font-black text-sm">عداد الاشتراك</div>
-            <div class="text-[11px] text-slate-400">لوحة الإدارة • v7</div>
+            <div class="text-[11px] text-slate-400">لوحة الإدارة • v9</div>
           </div>
         </div>
         <nav class="space-y-1.5">
@@ -183,7 +183,7 @@
           <div class="bg-white rounded-3xl border border-slate-200 p-5 space-y-4 shadow-xs">
             <div>
               <h3 class="font-black text-base">💵 تسجيل دفعة جديدة يدوياً</h3>
-              <p class="text-xs text-slate-500 mt-0.5">الدفعات من زر <b>✓ $1 سنة</b> تتسجل تلقائياً هون، وفيك تسجّل أي دفعة يدوية كمان.</p>
+              <p class="text-xs text-slate-500 mt-0.5">الدفعات من زر >bI✓ $1 سنة</b> تتسجل تلقائياً هون، وفيك تسجّل أي دفعة يدوية كمان.</p>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               <input id="payName" type="text" placeholder="اسم الزبون" class="px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold" />
@@ -199,6 +199,10 @@
             <button id="addPayBtn" class="px-6 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm">+ تسجيل الدفعة</button>
           </div>
           <div id="paymentsList" class="space-y-2.5"></div>
+          <div class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-xs">
+            <div class="flex items-center justify-between"><h3 class="font-black text-sm">🎁 آخر الإحالات (+أيام مجانية)</h3><span id="refCountBadge" class="text-xs font-black text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full num">0</span></div>
+            <div id="referralsList" class="space-y-2 text-xs text-slate-600">لا توجد إحالات بعد.</div>
+          </div>
         </section>
 
         <!-- TAB: INVITES -->
@@ -263,6 +267,10 @@
                 <div>
                   <label class="block text-xs font-bold mb-1">السعر / عداد / سنة ($)</label>
                   <input id="cfgPriceYear" type="number" step="0.25" min="0" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-black num" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold mb-1">أيام هدية الإحالة</label>
+                  <input id="cfgRefDays" type="number" min="0" max="365" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-black num" />
                 </div>
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -369,7 +377,7 @@
     let userFilter = 'all';
     let editingUid = null;
 
-    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;'1'<':'&lt;'1'>':'&gt;'1'"':'&quot;'1"'":'&#39;' }[c]));
     const fmtDate = (ts) => ts ? new Date(Number(ts)).toLocaleDateString('ar-LB') : '—';
     const fmtIso = (ts) => ts ? new Date(Number(ts)).toISOString().slice(0, 10) : '';
     const toWaPhone = (raw) => {
@@ -398,7 +406,7 @@
     };
 
     const switchTab = (name) => {
-      ['overview','users','payments','invites','settings'].forEach(t => {
+      ['overview'1'users'1'payments'1'invites'1'settings'].forEach(t => {
         document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
       });
       document.querySelectorAll('.tab-btn, .side-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
@@ -521,12 +529,12 @@
                 <div class="min-w-0 truncate">
                   <b>${esc(m.title)}</b> • ${m.expired ? `<span class="text-rose-600 font-black">منتهي ($${m.priceUsd})</span>` : m.paid ? `<span class="text-emerald-700 font-bold">مدفوع حتى ${fmtDate(m.expiresAt)}</span>` : `<span class="text-amber-700 font-bold">مهلة (بقي ${m.daysLeft} يوم)</span>`}
                 </div>
-                <button data-act="payMeter" data-uid="${esc(u.uid)}" data-val="${esc(m.id)}" class="ubtn shrink-0 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px]">✓ $${m.priceUsd} سنة</button>
+                <button data-act="payMeter" data-uid="${esc(u.uid)}" data-val="${esc(m.id)}" class="ubtn shrink-0 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px]"I✓ $${m.priceUsd} سنة</button>
               </div>`).join('')}</div>` : ''}
           </div>
 
           <div class="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100 text-[11px] font-bold">
-            <button data-act="edit" data-uid="${esc(u.uid)}" class="ubtn px-3 py-1.5 rounded-xl bg-slate-900 text-white">✏️ تخصيص</button>
+            <button data-act="edit" data-uid="${esc(u.uid)}" class="ubtn px-3 py-1.5 rounded-xl bg-slate-900 text-white"I✏️ تخصيص</button>
             <button data-act="pro" data-uid="${esc(u.uid)}" data-val="${u.isPro ? 'false' : 'true'}" class="ubtn px-3 py-1.5 rounded-xl ${u.isPro ? 'bg-amber-400 text-slate-950' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${u.isPro ? 'PRO مفعّل ⭐' : 'تحويل PRO'}</button>
             <button data-act="status" data-uid="${esc(u.uid)}" data-val="${active ? 'suspended' : 'active'}" class="ubtn px-3 py-1.5 rounded-xl ${active ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-emerald-600 text-white'}">${active ? 'إيقاف' : 'تفعيل'}</button>
             ${u.phone ? `<a href="${buildWaRemindUrl(u)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200">واتساب 📲</a>` : ''}
@@ -542,6 +550,7 @@
       document.getElementById('whishPill').textContent = `Whish: ${c.whishNumber || '79117048'}`;
 
       document.getElementById('cfgTrialDays').value = c.trialDays ?? 30;
+      document.getElementById('cfgRefDays').value = c.referralBonusDays ?? 30;
       document.getElementById('cfgPriceYear').value = c.pricePerMeterYear ?? 1;
       document.getElementById('cfgWhish').value = c.whishNumber || '79117048';
       document.getElementById('cfgSupportWa').value = c.supportWhatsapp || '96179117048';
@@ -715,6 +724,7 @@
       try {
         await api('/api/admin/config', 'POST', {
           trialDays: Number(document.getElementById('cfgTrialDays').value),
+          referralBonusDays: Number(document.getElementById('cfgRefDays').value),
           pricePerMeterYear: Number(document.getElementById('cfgPriceYear').value),
           whishNumber: document.getElementById('cfgWhish').value.trim(),
           supportWhatsapp: document.getElementById('cfgSupportWa').value.trim(),

@@ -651,7 +651,7 @@
     const btn = document.getElementById('authSubmitBtn'); btn.textContent = 'جاري التحقق...'; btn.disabled = true;
     try {
       const existingLocal = loadAppData();
-      const res = await fetch(`${API_URL}/api/auth`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, pin, initialData: existingLocal, inviteCode: pendingInvite || undefined }) });
+      const res = await fetch(`${API_URL}/api/auth`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, pin, initialData: existingLocal, inviteCode: pendingInvite || undefined, refCode: (localStorage.getItem('kahraba_ref_code') || undefined) }) });
       const json = await res.json();
       if (!json.ok) { showToast(json.error || 'خطأ في الدخول', 'error'); }
       else {
@@ -696,7 +696,7 @@
       const res = await fetch(`${API_URL}/api/auth/google`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken: response.credential, initialData: existingLocal, inviteCode: pendingInvite || undefined })
+        body: JSON.stringify({ idToken: response.credential, initialData: existingLocal, inviteCode: pendingInvite || undefined, refCode: (localStorage.getItem('kahraba_ref_code') || undefined) })
       });
       const json = await res.json();
       if (!json.ok) { showToast(json.error || 'تعذّر الدخول بحساب Google', 'error'); return; }
@@ -1597,5 +1597,64 @@
     });
   }
 
+
+
+  // ===================== v9 PHASE 3: REFERRAL SYSTEM =====================
+  const REF_STORAGE_KEY = 'kahraba_ref_code';
+  try {
+    const uRef = new URLSearchParams(window.location.search).get('ref');
+    if (uRef && /^[A-Za-z0-9]{4,16}$/.test(uRef.trim())) {
+      localStorage.setItem(REF_STORAGE_KEY, uRef.trim().toUpperCase());
+    }
+  } catch (e) {}
+
+  function getSavedRefCode() {
+    try { return localStorage.getItem(REF_STORAGE_KEY) || ''; } catch (e) { return ''; }
+  }
+
+  async function loadReferralCard() {
+    const guestEl = document.getElementById('refGuestHint');
+    const loggedEl = document.getElementById('refLoggedBox');
+    const linkEl = document.getElementById('refLinkInput');
+    const badgeEl = document.getElementById('refStatsBadge');
+    const earnedEl = document.getElementById('refEarnedDays');
+    const bonusLbl = document.getElementById('refBonusDaysLbl');
+    if (!guestEl || !loggedEl) return;
+
+    const tk = localStorage.getItem('kahraba_token') || '';
+    if (!tk) {
+      guestEl.classList.remove('hidden');
+      loggedEl.classList.add('hidden');
+      return;
+    }
+    try {
+      const res = await fetch(`${API_URL}/api/referral`, { headers: { Authorization: `Bearer ${tk}` } });
+      if (!res.ok) return;
+      const d = await res.json();
+      if (!d.ok || !d.referralCode) return;
+      const base = window.location.origin + window.location.pathname;
+      const fullUrl = `${base}?ref=${encodeURIComponent(d.referralCode)}`;
+      guestEl.classList.add('hidden');
+      loggedEl.classList.remove('hidden');
+      if (linkEl) linkEl.value = fullUrl;
+      if (badgeEl) badgeEl.textContent = `${d.referralCount || 0} أصدقاء`;
+      if (earnedEl) earnedEl.textContent = `${d.referralBonusDaysTotal || 0} يوم`;
+      if (bonusLbl) bonusLbl.textContent = `+${d.referralBonusDays ?? 30}`;
+    } catch (e) {}
+  }
+
+  const copyRefBtn = document.getElementById('copyRefLinkBtn');
+  if (copyRefBtn) copyRefBtn.addEventListener('click', () => {
+    const v = (document.getElementById('refLinkInput') || {}).value || '';
+    if (v) copyText(v, 'تم نسخ رابط الدعوة ✓');
+  });
+  const waRefBtn = document.getElementById('shareRefWaBtn');
+  if (waRefBtn) waRefBtn.addEventListener('click', () => {
+    const v = (document.getElementById('refLinkInput') || {}).value || '';
+    if (!v) return;
+    const msg = `⚡ جرّب تطبيق *عداد الاشتراك* لمتابعة كهرباء المولّد يوم بيوم!\nسجّل عبر رابطي وبتاخد *+30 يوم مجاناً* (وأنا كمان) 👇\n${v}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
+  });
+  setTimeout(loadReferralCard, 900);
 
 })();
