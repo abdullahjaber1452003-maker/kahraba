@@ -1663,4 +1663,111 @@
   });
   setTimeout(loadReferralCard, 900);
 
+
+  // --- v11: Phase 4 Daily UX (Expiry Notification + Weekly WhatsApp Summary) ---
+  const NOTIF_PREF_KEY = 'kahraba_expiry_notif';
+  const NOTIF_LAST_KEY = 'kahraba_last_expiry_notif';
+
+  function updateNotifUi() {
+    const st = document.getElementById('expiryNotifStatus');
+    const btn = document.getElementById('toggleExpiryNotifBtn');
+    if (!st || !btn) return;
+    const supported = ('Notification' in window);
+    const enabled = supported && localStorage.getItem(NOTIF_PREF_KEY) === '1' && Notification.permission === 'granted';
+    st.textContent = !supported ? 'غير مدعوم' : (enabled ? 'مفعّل ✅' : 'غير مفعّل');
+    st.className = 'shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full ' + (enabled ? 'bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300');
+    btn.textContent = enabled ? '🔕 إيقاف تنبيه الانتهاء' : '🔔 تفعيل تنبيه الانتهاء';
+  }
+
+  function checkExpiryNotification() {
+    try {
+      if (!('Notification' in window)) return;
+      if (localStorage.getItem(NOTIF_PREF_KEY) !== '1' || Notification.permission !== 'granted') return;
+      if (typeof remoteConfig !== 'object' || !remoteConfig || remoteConfig.isPro) return;
+      const meters = Array.isArray(remoteConfig.meterBilling) ? remoteConfig.meterBilling : [];
+      const soon = meters.filter(m => !m.expired && Number(m.daysLeft) <= 5);
+      const exp = meters.filter(m => !!m.expired);
+      if (!soon.length && !exp.length) return;
+      const today = todayISO();
+      if (localStorage.getItem(NOTIF_LAST_KEY) === today) return;
+      localStorage.setItem(NOTIF_LAST_KEY, today);
+      const title = exp.length ? '⚡ عدّاد الاشتراك: انتهت مهلة عدّاد' : '⚡ تذكير: مهلة عدّاد قريب تخلص';
+      const body = exp.length
+        ? `العدّاد (${exp.map(x => x.title).join('، ')}) يحتاج تجديد ($${remoteConfig.pricePerMeterYear ?? 1}/سنة).`
+        : `باقي ${soon[0].daysLeft} أيام على (${soon.map(x => x.title).join('، ')}).`;
+      new Notification(title, { body });
+    } catch (e) {}
+  }
+
+  function sendWeeklyWhatsAppSummary() {
+    try {
+      const m = activeMeter();
+      if (!m) return;
+      const s = m.settings || {};
+      const readings = Array.isArray(m.readings) ? [...m.readings].sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))) : [];
+      if (!readings.length) {
+        showToast('أضف قراءات أولاً لإنشاء الملخص الأسبوعي', 'error');
+        return;
+      }
+      const cutoff = new Date();
+      cutoff.setDate(cutoff.getDate() - 7);
+      const cutIso = cutoff.toISOString().slice(0, 10);
+      const last7 = readings.filter(r => String(r.date || '') >= cutIso);
+      const base = last7.length ? last7 : readings.slice(-7);
+      const firstIdx = readings.indexOf(base[0]);
+      const prevMeterVal = firstIdx > 0 ? Number(readings[firstIdx - 1].meter) : Number(s.startMeter || base[0].meter);
+      const endMeterVal = Number(base[base.length - 1].meter);
+      const weekKwh = Math.max(0, endMeterVal - prevMeterVal);
+      const priceKwh = Number(s.kwhPrice || 0);
+      const subFee = Number(s.subFee || 0);
+      const weekUsd = weekKwh * priceKwh + (subFee * (base.length / 30));
+      const rate = Number(s.exchangeRate || 89500);
+      const avgDailyKwh = base.length ? (weekKwh / Math.max(1, Math.min(7, base.length))) : 0;
+      const msg = `⚡ *ملخص آخر 7 أيام — ${s.title || 'عداد الاشتراك'}*
+`
+        + `• من: ${base[0].date || '-'} إلى ${base[base.length - 1].date || '-'}
+`
+        + `• الصرف: *${fmtNum(weekKwh)} ك.واط* (معدّل ${fmtNum(avgDailyKwh)} / يوم)
+`
+        + `• التكلفة التقديرية: *${fmtUsd(weekUsd)}* (${fmtLbp(weekUsd, rate)})
+`
+        + `• القراءة الحالية: ${fmtNum(endMeterVal)}`;
+      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+    } catch (e) {
+      showToast('تعذّر تجهيز الملخص الأسبوعي', 'error');
+    }
+  }
+
+  function initPhase4DailyUx() {
+    updateNotifUi();
+    const tBtn = document.getElementById('toggleExpiryNotifBtn');
+    if (tBtn) {
+      tBtn.addEventListener('click', async () => {
+        if (!('Notification' in window)) {
+          showToast('متصفحك لا يدعم إشعارات التنبيه', 'error');
+          return;
+        }
+        if (localStorage.getItem(NOTIF_PREF_KEY) === '1' && Notification.permission === 'granted') {
+          localStorage.setItem(NOTIF_PREF_KEY, '0');
+          updateNotifUi();
+          showToast('تم إيقاف تنبيهات الانتهاء', 'success');
+          return;
+        }
+        const perm = await Notification.requestPermission();
+        if (perm === 'granted') {
+          localStorage.setItem(NOTIF_PREF_KEY, '1');
+          updateNotifUi();
+          showToast('تم تفعيل تنبيهات الانتهاء بنجاح 🔔', 'success');
+          checkExpiryNotification();
+        } else {
+          showToast('يرجى السماح بالإشعارات من إعدادات المتصفح', 'error');
+        }
+      });
+    }
+    const wBtn = document.getElementById('weeklyWaSummaryBtn');
+    if (wBtn) wBtn.addEventListener('click', sendWeeklyWhatsAppSummary);
+    setTimeout(checkExpiryNotification, 1800);
+  }
+  initPhase4DailyUx();
+
 })();

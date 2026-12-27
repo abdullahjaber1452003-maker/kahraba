@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>عدّاد الاشتراك — تتبّع فاتورة المولّد والكهرباء يومياً</title>
+  <meta name="description" content="تطبيق عربي خفيف لتتبع عداد الاشتراك والكهرباء يومياً في لبنان مع تصوير العداد بالذكاء الاصطناعي، توقّع الفاتورة، وتقارير شهرية. 30 يوم مجاناً ثم $1/سنة." />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Cairo', system-ui, sans-serif; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 antialiased">
+  <!-- Hero -->
+  <header class="relative overflow-hidden border-b border-slate-800/80 bg-gradient-to-b from-blue-950/70 via-slate-950 to-slate-950">
+    <div class="max-w-5xl mx-auto px-5 py-12 sm:py-20 text-center space-y-6">
+      <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-xs font-extrabold">
+        ⚡ مجاني لأول 30 يوم • بعدين $1 فقط بالسنة
+      </div>
+      <h1 class="text-3xl sm:text-5xl font-black leading-tight text-white">
+        اعرف فاتورة الاشتراك<br class="hidden sm:inline" />
+        <span class="text-amber-400">كل يوم</span> قبل ما توصلك آخر الشهر
+      </h1>
+      <p class="max-w-2xl mx-auto text-sm sm:text-base text-slate-300 leading-relaxed">
+        <strong>عدّاد الاشتراك</strong> هو تطبيق عربي سريع ومجاني التجربة مصمّم لمتابعة عدّاد المولّد والكهرباء في لبنان: سجّل القراءة أو صوّر العدّاد، وشوف استهلاكك بالدولار والليرة فوراً مع توقّع الفاتورة وتنبيه سقف الميزانية.
+      </p>
+      <div class="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+        <a href="./" class="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-base shadow-lg shadow-amber-500/20 transition">
+          ابدأ الآن مجاناً ←
+        </a>
+        <a href="https://wa.me/96179117048?text=%D9%85%D8%B1%D8%AD%D8%A8%D8%A7%D8%8C%20%D8%A8%D8%AF%D9%8A%20%D8%A7%D8%B3%D8%AA%D9%81%D8%B3%D8%B1%20%D8%B9%D9%86%20%D8%AA%D8%B7%D8%A8%D9%8A%D9%82%20%D8%B9%D8%AF%D8%A7%D8%AF%20%D8%A7%D9%84%D8%A7%D8%B4%D8%AA%D8%B1%D8%A7%D9%83" target="_blank" rel="noopener"
+          class="w-full sm:w-auto px-7 py-3.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-extrabold text-sm border border-slate-700 transition">
+          💬 تواصل عبر واتساب
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Features -->
+  <section class="max-w-5xl mx-auto px-5 py-14 space-y-8">
+    <div class="text-center space-y-2">
+      <h2 class="text-2xl sm:text-3xl font-black text-white">كل شي بتحتاجه بمكان واحد</h2>
+      <p class="text-xs sm:text-sm text-slate-400">بيشتغل عالتلفون والكمبيوتر بدون ما تنزّل شي من المتجر</p>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div class="rounded-3xl bg-slate-900 border border-slate-800 p-5 space-y-2">
+        <div class="text-2xl">📸</div>
+        <h3 class="font-extrabold text-base text-white">تصوير العدّاد بالذكاء الاصطناعي</h3>
+        <p class="text-xs text-slate-400 leading-relaxed">صوّر عدّادك أو الفاتورة وبيدخّل القراءة تلقائياً بدون كتابة يدوية.</p>
+      </div>
+      <div class="rounded-3xl bg-slate-900 border border-slate-800 p-5 space-y-2">
+        <div class="text-2xl">📊</div>
+        <h3 class="font-extrabold text-base text-white">رسوم بيانية وتوقّع الفاتورة</h3>
+        <p class="text-xs text-slate-400 leading-relaxed">تابع استهلاكك لآخر 6 أشهر بالدولار والـ kWh وتوقّع قيمة فاتورة نهاية الشهر.</p>
+      </div>
+      <div class="rounded-3xl bg-slate-900 border border-slate-800 p-5 space-y-2">
+        <div class="text-2xl">🎯</div>
+        <h3 class="font-extrabold text-base text-white">تنبيه سقف الميزانية</h3>
+        <p class="text-xs text-slate-400 leading-relaxed">حدّد سقف فاتورتك وبتاخد تنبيه ذكي وخطة توفير قبل ما تتخطّاه.</p>
+      </div>
+      <div class="rounded-3xl bg-slate-900 border border-slate-800 p-5 space-y-2">
+        <div class="text-2xl">📄</div>
+        <h3 class="font-extrabold text-base text-white">تصدير تقارير شهرية وأسبوعية</h3>
+        <p class="text-xs text-slate-400 leading-relaxed">صدّر تقريرك الشهري كصورة PNG أو PDF، وشارك ملخص أسبوعي عالواتساب بضغطة زر.</p>
+      </div>
+      <div class="rounded-3xl bg-slate-900 border border-slate-800 p-5 space-y-2">
+        <div class="text-2xl">👨‍👩‍👧‍👦</div>
+        <h3 class="font-extrabold text-base text-white">رابط العيلة المباشر</h3>
+        <p class="text-xs text-slate-400 leading-relaxed">متاح للمشتركين: رابط ثابت للعيلة ليشوفوا الصرف لحظة بلحظة بدون تسجيل دخول.</p>
+      </div>
+      <div class="rounded-3xl bg-slate-900 border border-slate-800 p-5 space-y-2">
+        <div class="text-2xl">🎁</div>
+        <h3 class="font-extrabold text-base text-white">نظام إحالة: +30 يوم مجاناً</h3>
+        <p class="text-xs text-slate-400 leading-relaxed">ادعُ صديق برابطك الخاص، وبتاخدوا أنت وهو 30 يوم إضافي مجاناً على أول عدّاد.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Pricing -->
+  <section class="max-w-3xl mx-auto px-5 pb-16">
+    <div class="rounded-3xl bg-gradient-to-br from-blue-950/90 to-slate-900 border border-blue-700/50 p-7 sm:p-10 text-center space-y-5 shadow-2xl">
+      <h2 class="text-2xl font-black text-white">سعر بسيط وواضح بدون مفاجآت</h2>
+      <div class="flex items-baseline justify-center gap-2">
+        <span class="text-5xl font-black text-amber-400">$1</span>
+        <span class="text-slate-300 font-bold">/ سنة كاملة لكل عدّاد</span>
+      </div>
+      <ul class="text-sm text-slate-200 space-y-2 max-w-md mx-auto text-right">
+        <li>✅ <strong>30 يوم تجربة مجانية</strong> لأول عدّاد بحسابك</li>
+        <li>✅ الدفع مرة وحدة بالسنة عبر <strong>Whish Money: 79117048</strong></li>
+        <li>✅ تفعيل رابط العيلة المباشر بعد الاشتراك</li>
+        <li>✅ نسخ احتياطي سحابي فوري لكل قراءاتك وأرشيفك</li>
+      </ul>
+      <div class="pt-3 flex flex-col sm:flex-row gap-3 justify-center">
+        <a href="./" class="px-8 py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black transition">
+          جرّب 30 يوم مجاناً
+        </a>
+        <a href="https://wa.me/96179117048" target="_blank" rel="noopener" class="px-7 py-3.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-bold border border-slate-700 transition">
+          اسألنا عالواتساب
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <footer class="border-t border-slate-800/80 py-6 text-center text-xs text-slate-500">
+    عدّاد الاشتراك • يعمل بسرعة وبدون تكاليف إضافية على الهاتف والكمبيوتر
+  </footer>
+</body>
+</html>
