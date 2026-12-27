@@ -53,20 +53,53 @@
     if (sol) sol.classList.toggle('hidden', cfg.showSolarInsight === false);
     const ann = document.getElementById('globalAnnouncement');
     if (ann) {
-      let msg = cfg.announcement || '';
-      if (!cfg.isPro && Array.isArray(cfg.meterBilling) && cfg.meterBilling.length) {
-        const whish = cfg.whishNumber || '79117048';
+      const isLive = new URLSearchParams(location.search).has('live');
+      if (isLive) { ann.classList.add('hidden'); ann.innerHTML = ''; return; }
+      const escH = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+      const whish = String(cfg.whishNumber || '79117048');
+      const waNum = String(cfg.supportWhatsapp || '96179117048').replace(/\D/g, '') || '96179117048';
+      const price = Number.isFinite(Number(cfg.pricePerMeterYear)) ? Number(cfg.pricePerMeterYear) : 1;
+      const tDays = Math.max(1, Number(cfg.trialDays) || 30);
+      const payNote = cfg.paymentNote ? `<div class="text-[11px] opacity-85">${escH(cfg.paymentNote)}</div>` : '';
+      let htmlParts = [];
+      if (cfg.announcement) {
+        htmlParts.push(`<div class="font-bold leading-relaxed">${escH(cfg.announcement)}</div>`);
+      }
+      if (!cfg.isPro && Array.isArray(cfg.meterBilling) && cfg.meterBilling.length && price > 0) {
         const due = cfg.meterBilling.filter(m => m.expired);
         const trials = cfg.meterBilling.filter(m => !m.expired && !m.paid).sort((a, b) => a.daysLeft - b.daysLeft);
         if (due.length > 0) {
-          msg = `⚠️ انتهت مهلة الشهر المجاني لـ ${due.length} عداد (المستحق: $${due.length} لسنة كاملة = $1 لكل عداد) عبر Whish Money: ${whish}.`;
+          const totalDue = Math.round(due.reduce((s, m) => s + (Number(m.priceUsd) || price), 0) * 100) / 100;
+          const names = due.map(m => m.title).join('، ');
+          const waMsg = `مرحباً ⚡ أرسلت مبلغ *$${totalDue}* عبر Whish Money (${whish}) لتجديد عداد: ${names}${cfg.userPhone ? ' | رقمي: ' + cfg.userPhone : ''}`;
+          htmlParts.push(`<div class="rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 p-3 text-rose-900 dark:text-rose-100 space-y-2">
+            <div class="font-black text-xs">⚠️ انتهت المهلة المجانية لـ ${due.length} عداد (${escH(names)}) — المستحق: <span class="num">$${totalDue}</span> لسنة كاملة</div>
+            ${payNote}
+            <div class="flex flex-wrap items-center gap-2 pt-0.5">
+              <button type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText('${escH(whish)}');this.textContent='تم نسخ الرقم ✓'" class="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200 text-[11px] font-black num">نسخ Whish: ${escH(whish)}</button>
+              <a href="https://wa.me/${escH(waNum)}?text=${encodeURIComponent(waMsg)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-[11px] font-black">إرسال الإيصال واتساب 📲</a>
+            </div>
+          </div>`);
         } else if (trials.length > 0) {
           const t = trials[0];
-          msg = `⏳ عداد "${t.title}" في المهلة المجانية (بقي ${t.daysLeft} يوم من أصل شهر) • بعدها $1 لسنة كاملة عبر Whish Money: ${whish}.`;
+          const pct = Math.max(4, Math.min(100, Math.round((t.daysLeft / tDays) * 100)));
+          htmlParts.push(`<div class="rounded-2xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 p-3 text-amber-950 dark:text-amber-100 space-y-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold">
+              <span>⏳ عداد "${escH(t.title)}" ضمن المهلة المجانية (بقي <b class="num">${t.daysLeft}</b> يوم)</span>
+              <span class="num font-black">$${price} / سنة عبر Whish: ${escH(whish)}</span>
+            </div>
+            <div class="h-1.5 rounded-full bg-amber-200/70 dark:bg-amber-900/50 overflow-hidden"><div class="h-full bg-amber-500 rounded-full" style="width:${pct}%"></div></div>
+          </div>`);
         }
       }
-      if (msg) { ann.textContent = msg; ann.classList.remove('hidden'); }
-      else { ann.classList.add('hidden'); }
+      if (htmlParts.length) {
+        ann.className = 'space-y-2 text-xs';
+        ann.innerHTML = htmlParts.join('');
+        ann.classList.remove('hidden');
+      } else {
+        ann.innerHTML = '';
+        ann.classList.add('hidden');
+      }
     }
   }
   async function loadRemoteConfig() {
@@ -624,7 +657,7 @@
           try { history.replaceState({}, '', mainUrl); } catch (e) {}
           setTimeout(() => openModal({
             title: 'تم تفعيل حسابك بنجاح 🎉',
-            bodyHtml: `<p class="mb-2 font-bold text-emerald-700 dark:text-emerald-400">رابط التفعيل أصبح منتهي الصلاحية الآن ولا يعمل مرة أخرى.</p><p class="text-xs text-slate-600 dark:text-slate-300 mb-3">احفظ رابط الموقع الرئيسي عندك (أو أضفه للشاشة الرئيسية) حتى تفتح حسابك دائماً:</p><div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs num break-all font-bold">${esc(mainUrl)}</div><p class="text-[11px] text-slate-500 mt-2">لديك 3 أيام تجربة مجانية، وبعدها اشتراك سنة واحدة ($12 لكل عداد) عبر Whish Money على الرقم 79117048.</p>`,
+            bodyHtml: `<p class="mb-2 font-bold text-emerald-700 dark:text-emerald-400">رابط التفعيل أصبح منتهي الصلاحية الآن ولا يعمل مرة أخرى.</p><p class="text-xs text-slate-600 dark:text-slate-300 mb-3">احفظ رابط الموقع الرئيسي عندك (أو أضفه للشاشة الرئيسية) حتى تفتح حسابك دائماً:</p><div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs num break-all font-bold">${esc(mainUrl)}</div><p class="text-[11px] text-slate-500 mt-2">لديك مهلة شهر مجاني لكل عداد تضيفه، وبعدها $1 لسنة كاملة لكل عداد عبر Whish Money على الرقم 79117048.</p>`,
             confirmLabel: 'نسخ رابط الموقع', hideCancel: true,
             onConfirm: () => copyText(mainUrl, 'تم نسخ رابط الموقع الرئيسي ✓')
           }), 300);

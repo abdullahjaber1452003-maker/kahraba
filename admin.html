@@ -1,319 +1,726 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>لوحة إدارة عداد الاشتراك</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>إدارة عداد الاشتراك</title>
+  <meta name="robots" content="noindex,nofollow" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;800;900&display=swap" rel="stylesheet" />
   <style>
     body { font-family: 'Cairo', system-ui, sans-serif; }
     .num { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: embed; }
+    .tab-btn.active { background: #1d4ed8; color: #fff; }
+    .side-btn.active { background: #2563eb; color: #fff; box-shadow: 0 8px 20px -8px rgba(37,99,235,0.6); }
+    .safe-pb { padding-bottom: calc(env(safe-area-inset-bottom) + 5rem); }
+    @media (min-width: 1024px) { .safe-pb { padding-bottom: 2.5rem; } }
   </style>
 </head>
 <body class="bg-slate-100 text-slate-900 min-h-screen">
-  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-sm font-bold shadow-xl"></div>
 
-  <!-- Login Screen -->
-  <div id="loginBox" class="max-w-sm mx-auto px-4 pt-20">
-    <div class="bg-white rounded-3xl shadow-sm border border-slate-200 p-6 space-y-4">
+  <!-- ===== LOGIN SCREEN ===== -->
+  <div id="loginBox" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900">
+    <div class="w-full max-w-sm bg-white rounded-3xl shadow-2xl border border-slate-200 p-7 space-y-5">
       <div class="text-center">
-        <div class="w-12 h-12 mx-auto rounded-2xl bg-blue-800 text-white flex items-center justify-center text-2xl font-black mb-2">⚡</div>
-        <h1 class="text-xl font-black">لوحة الإدارة الخاصة</h1>
-        <p class="text-xs text-slate-500 mt-1">أدخل كلمة سر الإدارة (ADMIN_KEY)</p>
+        <div class="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-blue-700 to-indigo-700 text-white flex items-center justify-center text-2xl font-black mb-3 shadow-lg">⚡</div>
+        <h1 class="text-xl font-black text-slate-900">لوحة الإدارة الخاصة</h1>
+        <p class="text-xs text-slate-500 mt-1">أدخل رمز الإدارة (<code class="font-bold">ADMIN_KEY</code>) للدخول</p>
       </div>
-      <form id="adminLoginForm" class="space-y-3">
-        <input id="adminKeyInput" type="password" required placeholder="ADMIN_KEY" class="w-full px-4 py-3 rounded-2xl border border-slate-300 bg-slate-50 text-center font-bold num outline-none focus:border-blue-600" />
-        <button type="submit" class="w-full py-3 rounded-2xl bg-blue-800 hover:bg-blue-900 text-white font-extrabold text-sm">دخول للوحة الإدارة</button>
-      </form>
-      <p id="loginErr" class="hidden text-xs font-bold text-rose-600 text-center"></p>
+      <div class="space-y-3">
+        <input id="adminKeyInput" type="password" autocomplete="current-password" placeholder="أدخل ADMIN_KEY"
+          class="w-full px-4 py-3 rounded-2xl border border-slate-300 bg-slate-50 text-center font-bold tracking-wider focus:outline-none focus:ring-2 focus:ring-blue-600" />
+        <button id="loginBtn" class="w-full py-3 rounded-2xl bg-blue-700 hover:bg-blue-800 text-white font-black shadow-md transition">دخول</button>
+        <p id="loginErr" class="text-xs font-bold text-rose-600 text-center hidden"></p>
+      </div>
+      <a href="./" class="block text-center text-xs font-bold text-slate-500 hover:text-blue-700 pt-1">← العودة لتطبيق الزبون</a>
     </div>
   </div>
 
-  <!-- Main Admin App -->
-  <div id="adminApp" class="hidden max-w-4xl mx-auto px-4 py-5 space-y-4">
-    <header class="bg-gradient-to-l from-blue-900 to-sky-700 text-white rounded-3xl p-4 sm:p-5 flex items-center justify-between gap-3 shadow-md">
-      <div>
-        <h1 class="text-lg sm:text-xl font-black">⚡ إدارة عداد الاشتراك</h1>
-        <p id="statsLine" class="text-xs text-sky-100 mt-0.5">—</p>
-      </div>
-      <div class="flex items-center gap-2">
-        <button id="refreshBtn" type="button" class="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold">تحديث</button>
-        <button id="logoutBtn" type="button" class="px-3 py-2 rounded-xl bg-rose-500/90 hover:bg-rose-600 text-xs font-bold">خروج</button>
-      </div>
-    </header>
+  <!-- ===== ADMIN APP (DESKTOP SIDEBAR + MOBILE BOTTOM NAV) ===== -->
+  <div id="panelBox" class="hidden min-h-screen lg:flex">
 
-    <!-- Tabs -->
-    <div class="grid grid-cols-3 gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-xs text-xs sm:text-sm font-extrabold">
-      <button type="button" data-tab="config" class="atab py-2.5 rounded-xl bg-blue-800 text-white">الإعلانات</button>
-      <button type="button" data-tab="users" class="atab py-2.5 rounded-xl text-slate-600">المستخدمون</button>
-      <button type="button" data-tab="invites" class="atab py-2.5 rounded-xl text-slate-600">روابط الدعوة</button>
+    <!-- Desktop Sidebar -->
+    <aside class="hidden lg:flex lg:flex-col lg:w-64 bg-slate-950 text-slate-100 shrink-0 sticky top-0 h-screen p-5 justify-between">
+      <div class="space-y-6">
+        <div class="flex items-center gap-3 pb-4 border-b border-slate-800">
+          <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center text-xl font-black shrink-0">⚡</div>
+          <div>
+            <div class="font-black text-sm">عداد الاشتراك</div>
+            <div class="text-[11px] text-slate-400">لوحة الإدارة • v6</div>
+          </div>
+        </div>
+        <nav class="space-y-1.5">
+          <button data-tab="overview" class="side-btn active w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-bold text-slate-300 hover:bg-slate-900 transition"><span>📊</span><span>نظرة عامة</span></button>
+          <button data-tab="users" class="side-btn w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-bold text-slate-300 hover:bg-slate-900 transition"><span>👥</span><span>المستخدمون</span></button>
+          <button data-tab="invites" class="side-btn w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-bold text-slate-300 hover:bg-slate-900 transition"><span>📲</span><span>روابط الواتساب</span></button>
+          <button data-tab="settings" class="side-btn w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-bold text-slate-300 hover:bg-slate-900 transition"><span>⚙️</span><span>الدفع والإعلان</span></button>
+        </nav>
+      </div>
+      <div class="space-y-2 pt-4 border-t border-slate-800">
+        <button id="refreshBtnDesk" class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold">↻ تحديث البيانات</button>
+        <div class="flex gap-2">
+          <a href="./" class="flex-1 text-center py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-[11px] font-bold text-slate-300">صفحة الزبون</a>
+          <button id="logoutBtnDesk" class="flex-1 py-2 rounded-xl bg-rose-950/60 hover:bg-rose-900 text-[11px] font-bold text-rose-300">خروج</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="flex-1 min-w-0 flex flex-col">
+      <!-- Mobile Top Header -->
+      <header class="lg:hidden bg-slate-950 text-white sticky top-0 z-30 shadow-sm">
+        <div class="px-4 py-3 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-xl bg-blue-600 flex items-center justify-center font-black">⚡</div>
+            <div>
+              <div class="font-black text-sm leading-tight">إدارة عداد الاشتراك</div>
+              <div id="mobSubtitle" class="text-[10px] text-slate-400">نظرة عامة</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="refreshBtn" class="px-3 py-1.5 rounded-xl bg-slate-800 text-xs font-bold">↻</button>
+            <button id="logoutBtn" class="px-3 py-1.5 rounded-xl bg-rose-950 text-rose-300 text-xs font-bold">خروج</button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Desktop Top Bar -->
+      <div class="hidden lg:flex items-center justify-between px-8 py-5 bg-white border-b border-slate-200 sticky top-0 z-20">
+        <div>
+          <h2 id="deskTitle" class="text-xl font-black text-slate-900">نظرة عامة</h2>
+          <p id="deskSub" class="text-xs text-slate-500 mt-0.5">إدارة المشتركين، المهلات، أسعار العدادات، والروابط</p>
+        </div>
+        <div class="flex items-center gap-3 text-xs font-bold">
+          <span id="cfgPill" class="px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 num">$1 / عداد / سنة • مهلة 30 يوم</span>
+          <span id="whishPill" class="px-3 py-1.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 num">Whish: 79117048</span>
+        </div>
+      </div>
+
+      <main class="flex-1 max-w-6xl w-full mx-auto px-4 lg:px-8 py-5 safe-pb space-y-5">
+
+        <!-- TAB: OVERVIEW -->
+        <section id="tab-overview" class="space-y-5">
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-4">
+            <div class="bg-white rounded-3xl p-4 lg:p-5 border border-slate-200 shadow-xs">
+              <div class="text-xs font-bold text-slate-500">إجمالي المستخدمين</div>
+              <div id="kpiUsers" class="text-2xl lg:text-3xl font-black text-slate-900 num mt-1">0</div>
+              <div id="kpiProSub" class="text-[11px] font-bold text-amber-600 mt-1">0 PRO ⭐</div>
+            </div>
+            <div class="bg-white rounded-3xl p-4 lg:p-5 border border-slate-200 shadow-xs">
+              <div class="text-xs font-bold text-slate-500">إجمالي العدادات</div>
+              <div id="kpiMeters" class="text-2xl lg:text-3xl font-black text-blue-700 num mt-1">0</div>
+              <div id="kpiTrialSub" class="text-[11px] font-bold text-slate-500 mt-1">0 ضمن المهلة</div>
+            </div>
+            <div class="bg-white rounded-3xl p-4 lg:p-5 border border-slate-200 shadow-xs">
+              <div class="text-xs font-bold text-slate-500">مستحقات الدفع الآن</div>
+              <div id="kpiDueUsd" class="text-2xl lg:text-3xl font-black text-rose-600 num mt-1">$0</div>
+              <div id="kpiDueMeters" class="text-[11px] font-bold text-rose-500 mt-1">0 عداد منتهي</div>
+            </div>
+            <div class="bg-white rounded-3xl p-4 lg:p-5 border border-slate-200 shadow-xs">
+              <div class="text-xs font-bold text-slate-500">روابط التفعيل الفعّالة</div>
+              <div id="kpiInvites" class="text-2xl lg:text-3xl font-black text-emerald-700 num mt-1">0</div>
+              <div id="kpiUsedInv" class="text-[11px] font-bold text-slate-500 mt-1">0 تم استخدامه</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="bg-white rounded-3xl border border-slate-200 p-5 space-y-3 shadow-xs">
+              <div class="flex items-center justify-between">
+                <h3 class="font-black text-sm">⚠️ عدادات بحاجة لدفع</h3>
+                <button data-goto="users" data-filter="due" class="goto-btn text-xs font-bold text-blue-700 hover:underline">عرض الكل ←</button>
+              </div>
+              <div id="dueSummaryList" class="space-y-2 text-xs text-slate-600">لا يوجد مستحقات حالياً.</div>
+            </div>
+
+            <div class="bg-white rounded-3xl border border-slate-200 p-5 space-y-3 shadow-xs">
+              <div class="flex items-center justify-between">
+                <h3 class="font-black text-sm">⚡ إجراءات سريعة</h3>
+              </div>
+              <div class="grid grid-cols-2 gap-2.5">
+                <button data-goto="invites" class="goto-btn py-3 px-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black text-center">📲 إضافة زبون واتساب</button>
+                <button data-goto="settings" class="goto-btn py-3 px-3 rounded-2xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-black text-center">⚙️ تعديل السعر والمهلة</button>
+                <button data-goto="users" data-filter="trial" class="goto-btn py-3 px-3 rounded-2xl bg-amber-50 text-amber-900 border border-amber-200 text-xs font-black text-center">⏳ زبائن ضمن المهلة</button>
+                <button data-goto="users" data-filter="pro" class="goto-btn py-3 px-3 rounded-2xl bg-slate-100 text-slate-800 border border-slate-200 text-xs font-black text-center">⭐ حسابات PRO</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: USERS -->
+        <section id="tab-users" class="hidden space-y-4">
+          <div class="bg-white rounded-3xl border border-slate-200 p-4 flex flex-col lg:flex-row gap-3 lg:items-center lg:justify-between shadow-xs">
+            <input id="userSearch" type="search" placeholder="ابحث بالاسم، الرقم، أو اسم العداد..."
+              class="flex-1 px-4 py-2.5 rounded-2xl border border-slate-300 bg-slate-50 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-blue-600" />
+            <div class="flex flex-wrap gap-1.5" id="userFilters">
+              <button data-f="all" class="uf-btn active px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold">الكل</button>
+              <button data-f="due" class="uf-btn px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">مستحق الدفع</button>
+              <button data-f="trial" class="uf-btn px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">مهلة مجانية</button>
+              <button data-f="pro" class="uf-btn px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">PRO ⭐</button>
+              <button data-f="suspended" class="uf-btn px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">موقوف</button>
+            </div>
+          </div>
+          <div id="usersList" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
+        </section>
+
+        <!-- TAB: INVITES -->
+        <section id="tab-invites" class="hidden space-y-4">
+          <div class="bg-white rounded-3xl border border-slate-200 p-5 space-y-4 shadow-xs">
+            <div>
+              <h3 class="font-black text-base">إنشاء رابط تفعيل جديد وإرساله واتساب</h3>
+              <p class="text-xs text-slate-500 mt-0.5">الرابط يشتغل مرة واحدة فقط، وبس يفعّل الزبون حسابه بيصير منتهي الصلاحية فوراً.</p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div>
+                <label class="block text-xs font-bold mb-1">اسم الزبون</label>
+                <input id="invName" type="text" placeholder="أبو علي" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold mb-1">رقم الواتساب</label>
+                <input id="invPhone" type="tel" placeholder="70123456" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold num" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold mb-1">صلاحية الرابط قبل الفتح</label>
+                <select id="invHours" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold">
+                  <option value="12">12 ساعة</option>
+                  <option value="24" selected>24 ساعة</option>
+                  <option value="48">48 ساعة</option>
+                  <option value="168">7 أيام</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-bold mb-1">الخطة بعد التفعيل</label>
+                <select id="invPlan" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold">
+                  <option value="30" selected>مهلة مجانية لكل عداد (حسب الإعدادات)</option>
+                  <option value="365">مدفوع سنة كاملة للعداد الأول</option>
+                  <option value="0">PRO دائم (مجاني)</option>
+                </select>
+              </div>
+            </div>
+            <button id="createInvBtn" class="w-full sm:w-auto px-6 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm shadow-sm">📲 إنشاء رابط وإرساله واتساب</button>
+            <div id="invResultBox" class="hidden bg-emerald-50 border border-emerald-200 rounded-2xl p-4 space-y-2.5">
+              <div class="text-xs font-bold text-emerald-900">تم إنشاء الرابط! ارسله للزبون على واتساب:</div>
+              <input id="invResultLink" readonly class="w-full px-3 py-2 rounded-xl bg-white border border-emerald-300 text-xs font-bold num" />
+              <div class="flex flex-wrap gap-2">
+                <a id="invWaBtn" target="_blank" rel="noopener" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black">فتح واتساب وإرسال 📲</a>
+                <button id="invCopyBtn" class="px-4 py-2 rounded-xl bg-white border border-emerald-300 text-emerald-800 text-xs font-black">نسخ الرابط</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="invitesList" class="grid grid-cols-1 lg:grid-cols-2 gap-3"></div>
+        </section>
+
+        <!-- TAB: SETTINGS -->
+        <section id="tab-settings" class="hidden space-y-4">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <!-- Billing Settings -->
+            <div class="bg-white rounded-3xl border border-slate-200 p-5 space-y-4 shadow-xs">
+              <h3 class="font-black text-base">💰 إعدادات الدفع والمهلة المجانية</h3>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-bold mb-1">أيام المهلة لكل عداد</label>
+                  <input id="cfgTrialDays" type="number" min="0" max="365" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-black num" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold mb-1">السعر / عداد / سنة ($)</label>
+                  <input id="cfgPriceYear" type="number" step="0.25" min="0" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-black num" />
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-bold mb-1">رقم Whish Money</label>
+                  <input id="cfgWhish" type="text" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-black num" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold mb-1">واتساب استلام الإيصالات</label>
+                  <input id="cfgSupportWa" type="text" placeholder="96179117048" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-black num" />
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-bold mb-1">ملاحظة إضافية تظهر عند الدفع (اختياري)</label>
+                <input id="cfgPayNote" type="text" placeholder="مثال: أرسل صورة الإيصال بعد التحويل للتفعيل السريع" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold" />
+              </div>
+            </div>
+
+            <!-- Ads & Announcement Settings -->
+            <div class="bg-white rounded-3xl border border-slate-200 p-5 space-y-4 shadow-xs">
+              <h3 class="font-black text-base">📢 الإعلانات والرسائل العامة</h3>
+              <label class="flex items-center justify-between bg-slate-50 rounded-2xl px-4 py-3 border border-slate-200 cursor-pointer">
+                <span class="text-sm font-bold">إظهار بانر الإعلان للجميع</span>
+                <input id="cfgShowAd" type="checkbox" class="w-5 h-5 accent-blue-700" />
+              </label>
+              <label class="flex items-center justify-between bg-slate-50 rounded-2xl px-4 py-3 border border-slate-200 cursor-pointer">
+                <span class="text-sm font-bold">إظهار نصيحة الطاقة الشمسية</span>
+                <input id="cfgShowSolar" type="checkbox" class="w-5 h-5 accent-blue-700" />
+              </label>
+              <div>
+                <label class="block text-xs font-bold mb-1">نص الإعلان</label>
+                <input id="cfgAdText" type="text" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold mb-1">رابط واتساب الإعلان</label>
+                <input id="cfgAdWa" type="text" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold num" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold mb-1">تنبيه عام يظهر أعلى صفحة الزبون (اختياري)</label>
+                <input id="cfgAnnounce" type="text" placeholder="اتركه فارغاً لإخفائه" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold" />
+              </div>
+            </div>
+          </div>
+
+          <button id="saveCfgBtn" class="w-full lg:w-auto px-8 py-3.5 rounded-2xl bg-blue-700 hover:bg-blue-800 text-white font-black text-sm shadow-md">حفظ كل الإعدادات وتطبيقها فوراً</button>
+        </section>
+
+      </main>
     </div>
 
-    <!-- Global Config Tab -->
-    <section id="tab-config" class="bg-white rounded-3xl border border-slate-200 p-5 space-y-4 shadow-xs">
-      <h2 class="font-black text-base">إعدادات الإعلان والرسالة العامة</h2>
-      <label class="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+    <!-- Mobile Bottom Navigation -->
+    <nav class="lg:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 z-30 grid grid-cols-4 px-2 py-1.5 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
+      <button data-tab="overview" class="tab-btn active flex flex-col items-center gap-0.5 py-2 rounded-2xl text-[10px] font-black text-slate-600"><span class="text-base">📊</span><span>نظرة</span></button>
+      <button data-tab="users" class="tab-btn flex flex-col items-center gap-0.5 py-2 rounded-2xl text-[10px] font-black text-slate-600"><span class="text-base">👥</span><span>الزبائن</span></button>
+      <button data-tab="invites" class="tab-btn flex flex-col items-center gap-0.5 py-2 rounded-2xl text-[10px] font-black text-slate-600"><span class="text-base">📲</span><span>الروابط</span></button>
+      <button data-tab="settings" class="tab-btn flex flex-col items-center gap-0.5 py-2 rounded-2xl text-[10px] font-black text-slate-600"><span class="text-base">⚙️</span><span>الإعدادات</span></button>
+    </nav>
+  </div>
+
+  <!-- ===== USER CUSTOMIZE MODAL ===== -->
+  <div id="editModal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end lg:items-center justify-center p-0 lg:p-4">
+    <div class="bg-white w-full lg:max-w-lg rounded-t-3xl lg:rounded-3xl p-5 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="font-black text-base">تخصيص حساب الزبون</h3>
+        <button id="closeEditModal" class="w-8 h-8 rounded-full bg-slate-100 text-slate-600 font-black">✕</button>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
         <div>
-          <div class="font-extrabold text-sm">إظهار إعلان الطاقة / تواصل معنا</div>
-          <div class="text-xs text-slate-500">افتراضياً مخفي تماماً عن جميع المستخدمين</div>
+          <label class="block text-xs font-bold mb-1">الاسم</label>
+          <input id="edName" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold" />
         </div>
-        <input id="cfgShowAd" type="checkbox" class="w-5 h-5 accent-blue-700" />
-      </label>
-      <label class="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
         <div>
-          <div class="font-extrabold text-sm">إظهار تحليل الطاقة الشمسية السنوي</div>
-          <div class="text-xs text-slate-500">داخل تبويب التحليلات</div>
-        </div>
-        <input id="cfgShowSolar" type="checkbox" class="w-5 h-5 accent-emerald-600" />
-      </label>
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div>
-          <label class="block text-xs font-bold mb-1">نص الإعلان</label>
-          <input id="cfgAdText" type="text" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold" />
+          <label class="block text-xs font-bold mb-1">الرقم</label>
+          <input id="edPhone" type="tel" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold num" />
         </div>
         <div>
-          <label class="block text-xs font-bold mb-1">رابط الواتساب / التواصل</label>
-          <input id="cfgAdWa" type="text" dir="ltr" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm num" />
+          <label class="block text-xs font-bold mb-1">سعر خاص / عداد / سنة ($)</label>
+          <input id="edPrice" type="number" step="0.25" min="0" placeholder="اتركه فارغاً للعام" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold num" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold mb-1">حد صور AI باليوم</label>
+          <input id="edScanLimit" type="number" min="0" max="200" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold num" />
         </div>
       </div>
       <div>
-        <label class="block text-xs font-bold mb-1">رسالة عامة أعلى التطبيق (اتركها فارغة لإخفائها)</label>
-        <input id="cfgAnn" type="text" placeholder="مثلاً: تم إضافة ميزة توزيع الاستهلاك على الأيام!" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm" />
+        <label class="block text-xs font-bold mb-1">ملاحظة خاصة</label>
+        <input id="edNote" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold" />
       </div>
-      <button id="saveCfgBtn" type="button" class="w-full sm:w-auto px-6 py-3 rounded-2xl bg-blue-800 hover:bg-blue-900 text-white font-extrabold text-sm">حفظ الإعدادات وتطبيقها فوراً</button>
-    </section>
+      <button id="saveUserEdBtn" class="w-full py-2.5 rounded-2xl bg-blue-700 text-white font-black text-sm">حفظ بيانات الزبون</button>
 
-    <!-- Users Tab -->
-    <section id="tab-users" class="hidden space-y-3">
-      <div id="usersList" class="space-y-3"></div>
-    </section>
-
-    <!-- Invites Tab -->
-    <section id="tab-invites" class="hidden space-y-4">
-      <div class="bg-white rounded-3xl border border-slate-200 p-5 space-y-3 shadow-xs">
-        <h2 class="font-black text-base">إنشاء رابط تفعيل مؤقت (لمرة واحدة فقط)</h2>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-bold mb-1">اسم الزبون</label>
-            <input id="invName" type="text" placeholder="مثلاً: أبو علي" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold" />
-          </div>
-          <div>
-            <label class="block text-xs font-bold mb-1">رقم واتساب الزبون</label>
-            <input id="invPhone" type="tel" dir="ltr" placeholder="71036413" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold num" />
-          </div>
-          <div>
-            <label class="block text-xs font-bold mb-1">صلاحية الرابط قبل الفتح</label>
-            <select id="invHours" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold">
-              <option value="12">12 ساعة</option>
-              <option value="24" selected>24 ساعة</option>
-              <option value="48">48 ساعة</option>
-              <option value="168">7 أيام</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-xs font-bold mb-1">المدة بعد التفعيل</label>
-            <select id="invPlan" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold">
-              <option value="30" selected>مهلة شهر مجاني لكل عداد (ثم $1/سنة للعداد)</option>
-              <option value="365">سنة كاملة للعداد الأول (مدفوع $1 Whish)</option>
-              <option value="0">Pro دائم (مجاني)</option>
-            </select>
-          </div>
-        </div>
-        <button id="createInvBtn" type="button" class="w-full sm:w-auto px-6 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm">📲 إنشاء رابط وإرساله واتساب</button>
-      </div>
-      <div id="invitesList" class="space-y-2.5"></div>
-    </section>
+      <div id="edMetersBox" class="space-y-2 pt-2 border-t border-slate-100"></div>
+    </div>
   </div>
+
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-bold shadow-xl"></div>
 
   <script>
     const API_URL = 'https://kahrabakv.abdullahjaber1452003.workers.dev';
-    const KEY_STORE = 'kahraba_admin_key';
-    let adminKey = sessionStorage.getItem(KEY_STORE) || '';
+    const APP_URL = location.origin + location.pathname.replace(/admin\.html.*$/, '');
+    let adminKey = sessionStorage.getItem('kahraba_admin_key') || '';
     let state = { config: {}, users: [], invites: [] };
+    let userFilter = 'all';
+    let editingUid = null;
 
-    const esc = (s) => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-    const fmtDate = (ts) => ts ? new Date(Number(ts)).toLocaleString('en-GB', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' }) : '—';
-    const toast = (msg, err = false) => {
-      const t = document.getElementById('toast');
-      t.textContent = msg;
-      t.className = `fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl text-white text-sm font-bold shadow-xl ${err ? 'bg-rose-600' : 'bg-slate-900'}`;
-      setTimeout(() => t.classList.add('hidden'), 2800);
-    };
-
-    const api = async (path, method = 'GET', body = null) => {
-      const opts = { method, headers: { 'X-Admin-Key': adminKey, 'Content-Type': 'application/json' } };
-      if (body) opts.body = JSON.stringify(body);
-      const r = await fetch(`${API_URL}${path}`, opts);
-      return await r.json();
-    };
-
-    const appBaseUrl = () => {
-      const u = window.location.href.split('?')[0];
-      return u.replace(/admin\.html$/i, '');
-    };
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    const fmtDate = (ts) => ts ? new Date(Number(ts)).toLocaleDateString('ar-LB') : '—';
+    const fmtIso = (ts) => ts ? new Date(Number(ts)).toISOString().slice(0, 10) : '';
     const toWaPhone = (raw) => {
-      const d = String(raw || '').replace(/\D/g, '');
+      let d = String(raw || '').replace(/\D/g, '');
       if (!d) return '';
-      if (d.startsWith('961')) return d;
-      if (d.startsWith('0')) return '961' + d.slice(1);
-      if (d.length === 7 || d.length === 8) return '961' + d;
+      if (d.startsWith('00')) d = d.slice(2);
+      if (d.startsWith('0')) d = d.slice(1);
+      if (d.length === 8 || d.length === 7) d = '961' + d;
       return d;
     };
-    const buildWaUrl = (inv, link) => {
+
+    const toast = (msg) => {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.add('hidden'), 2600);
+    };
+
+    const TAB_META = {
+      overview: ['نظرة عامة', 'إدارة المشتركين، المهلات، أسعار العدادات، والروابط'],
+      users: ['المستخدمون', 'تحكم كامل بكل حساب، سعر خاص، مهلة مخصصة، وتواريخ انتهاء'],
+      invites: ['روابط الواتساب', 'إنشاء روابط تفعيل لمرة واحدة وإرسالها مباشرة للزبون'],
+      settings: ['الدفع والإعلان', 'تحكم بالسعر العام، أيام المهلة، رقم Whish، والبانر الإعلاني']
+    };
+
+    const switchTab = (name) => {
+      ['overview','users','invites','settings'].forEach(t => {
+        document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
+      });
+      document.querySelectorAll('.tab-btn, .side-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+      document.getElementById('deskTitle').textContent = TAB_META[name][0];
+      document.getElementById('deskSub').textContent = TAB_META[name][1];
+      document.getElementById('mobSubtitle').textContent = TAB_META[name][0];
+    };
+
+    document.querySelectorAll('.tab-btn, .side-btn').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+    document.querySelectorAll('.goto-btn').forEach(b => b.addEventListener('click', () => {
+      if (b.dataset.filter) {
+        userFilter = b.dataset.filter;
+        document.querySelectorAll('.uf-btn').forEach(x => {
+          const act = x.dataset.f === userFilter;
+          x.classList.toggle('bg-slate-900', act); x.classList.toggle('text-white', act);
+          x.classList.toggle('bg-slate-100', !act); x.classList.toggle('text-slate-700', !act);
+        });
+      }
+      switchTab(b.dataset.goto);
+      if (b.dataset.goto === 'users') renderUsers();
+    }));
+
+    const api = async (path, method = 'GET', body = null) => {
+      const res = await fetch(API_URL + path, {
+        method,
+        headers: { 'Content-Type': 'application/json', 'X-Admin-Key': adminKey },
+        body: body ? JSON.stringify(body) : null
+      });
+      const json = await res.json().catch(() => ({ ok: false, error: 'خطأ في الاستجابة' }));
+      if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+      return json;
+    };
+
+    const buildWaInviteUrl = (inv, link) => {
       const p = toWaPhone(inv.phone);
-      const msg = `أهلاً ${inv.name || ''} ⚡\nهذا رابط تفعيل حسابك الخاص في *عداد الاشتراك* (يعمل لمرة واحدة فقط):\n${link}\n\n*ملاحظة مهمة:* بعد تفعيل الحساب، الرابط ينتهي مفعوله — احفظ رابط الموقع الرئيسي أو أضفه للشاشة الرئيسية عندك.\n${Number(inv.planDays) === 0 ? 'حسابك مفعّل PRO مجاني دائماً.' : 'لديك *مهلة شهر كامل مجانية* لكل عداد تضيفه (الأول أو الثاني)، وبعدها فقط *$1 لسنة كاملة* لكل عداد عبر Whish Money على الرقم: 79117048'}`;
+      const c = state.config || {};
+      const trialDays = c.trialDays ?? 30;
+      const price = c.pricePerMeterYear ?? 1;
+      const whish = c.whishNumber || '79117048';
+      const planMsg = Number(inv.planDays) === 0
+        ? 'حسابك مفعّل PRO مجاني دائماً ⭐.'
+        : `لديك *مهلة ${trialDays} يوم مجانية* لكل عداد تضيفه (الأول أو الثاني)، وبعدها فقط *$${price} لسنة كاملة* لكل عداد عبر Whish Money على الرقم: ${whish}`;
+      const msg = `أهلاً ${inv.name || ''} ⚡\nهذا رابط تفعيل حسابك الخاص في *عداد الاشتراك* (يعمل لمرة واحدة فقط):\n${link}\n\n*ملاحظة مهمة:* بعد تفعيل الحساب، الرابط ينتهي مفعوله — احفظ رابط الموقع الرئيسي أو أضفه للشاشة الرئيسية عندك.\n${planMsg}`;
       return p ? `https://wa.me/${p}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
     };
 
-    async function loadAll() {
-      const res = await api('/api/admin/overview');
-      if (!res.ok) {
-        document.getElementById('loginErr').textContent = res.error || 'خطأ في الدخول';
-        document.getElementById('loginErr').classList.remove('hidden');
-        sessionStorage.removeItem(KEY_STORE);
-        document.getElementById('loginBox').classList.remove('hidden');
-        document.getElementById('adminApp').classList.add('hidden');
-        return false;
-      }
-      state = res;
-      document.getElementById('loginBox').classList.add('hidden');
-      document.getElementById('adminApp').classList.remove('hidden');
-      render();
-      return true;
-    }
-
-    function render() {
+    const buildWaRemindUrl = (u) => {
+      const p = toWaPhone(u.phone);
       const c = state.config || {};
+      const whish = c.whishNumber || '79117048';
+      const dueMeters = (u.meterList || []).filter(m => m.expired).map(m => m.title).join('، ');
+      const msg = `أهلاً ${u.name || ''} ⚡\nتذكير لطيف من *عداد الاشتراك*:\n${u.dueAmountUsd > 0 ? `انتهت المهلة المجانية لـ: ${dueMeters || u.dueMetersCount + ' عداد'}.\nالمستحق لتجديد سنة كاملة: *$${u.dueAmountUsd}*` : 'اشتراكك الحالي فعّال.'}\nالدفع عبر Whish Money على الرقم: *${whish}*`;
+      return p ? `https://wa.me/${p}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    };
+
+    const renderUsers = () => {
+      const q = (document.getElementById('userSearch').value || '').trim().toLowerCase();
+      const uEl = document.getElementById('usersList');
+      let list = state.users || [];
+
+      if (userFilter === 'pro') list = list.filter(u => u.isPro);
+      else if (userFilter === 'due') list = list.filter(u => !u.isPro && u.dueMetersCount > 0);
+      else if (userFilter === 'trial') list = list.filter(u => !u.isPro && (u.meterList || []).some(m => !m.expired && !m.paid));
+      else if (userFilter === 'suspended') list = list.filter(u => u.status === 'suspended');
+
+      if (q) {
+        list = list.filter(u => {
+          const hay = [u.name, u.phone, u.email, u.note, u.uid, ...(u.meterList || []).map(m => m.title)].join(' ').toLowerCase();
+          return hay.includes(q);
+        });
+      }
+
+      if (!list.length) {
+        uEl.innerHTML = `<div class="lg:col-span-2 bg-white rounded-3xl p-8 text-center text-sm text-slate-500 border border-slate-200">لا يوجد مستخدمون مطابقون للبحث.</div>`;
+        return;
+      }
+
+      const defPrice = state.config.pricePerMeterYear ?? 1;
+      uEl.innerHTML = list.map(u => {
+        const label = u.phone || u.email || u.uid;
+        const active = u.status !== 'suspended';
+        const priceShow = (u.customPrice !== null && u.customPrice !== undefined && u.customPrice !== '') ? `$${u.customPrice} (خاص)` : `$${defPrice}`;
+        return `<div class="bg-white rounded-3xl border border-slate-200 p-4 lg:p-5 space-y-3 shadow-xs flex flex-col justify-between">
+          <div class="space-y-3">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-black text-sm flex flex-wrap items-center gap-1.5">
+                  <span class="num">${esc(label)}</span>
+                  ${u.name ? `<span class="text-slate-600 font-bold">(${esc(u.name)})</span>` : ''}
+                  ${u.isPro ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">PRO ⭐</span>' : ''}
+                </div>
+                <div class="text-xs text-slate-500 mt-0.5">
+                  العدادات: <b class="num">${u.meterCount || 0}</b> • السعر: <b class="text-emerald-700 num">${esc(priceShow)}/سنة</b>
+                  ${!u.isPro && u.dueMetersCount > 0 ? ` • <b class="text-rose-600">مستحق: $${u.dueAmountUsd}</b>` : ''}
+                </div>
+                <div class="text-[11px] text-slate-400">آخر دخول: <span class="num">${fmtDate(u.lastSeen)}</span>${u.note ? ` • ${esc(u.note)}` : ''}</div>
+              </div>
+              <span class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-extrabold ${active ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}">${active ? 'فعّال' : 'موقوف'}</span>
+            </div>
+
+            ${(!u.isPro && Array.isArray(u.meterList) && u.meterList.length) ? `<div class="space-y-1.5">${u.meterList.map(m => `
+              <div class="flex items-center justify-between gap-2 bg-slate-50 rounded-xl px-3 py-2 text-xs border border-slate-200">
+                <div class="min-w-0 truncate">
+                  <b>${esc(m.title)}</b> • ${m.expired ? `<span class="text-rose-600 font-black">منتهي ($${m.priceUsd})</span>` : m.paid ? `<span class="text-emerald-700 font-bold">مدفوع حتى ${fmtDate(m.expiresAt)}</span>` : `<span class="text-amber-700 font-bold">مهلة (بقي ${m.daysLeft} يوم)</span>`}
+                </div>
+                <button data-act="payMeter" data-uid="${esc(u.uid)}" data-val="${esc(m.id)}" class="ubtn shrink-0 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px]">✓ $${m.priceUsd} سنة</button>
+              </div>`).join('')}</div>` : ''}
+          </div>
+
+          <div class="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100 text-[11px] font-bold">
+            <button data-act="edit" data-uid="${esc(u.uid)}" class="ubtn px-3 py-1.5 rounded-xl bg-slate-900 text-white">✏️ تخصيص</button>
+            <button data-act="pro" data-uid="${esc(u.uid)}" data-val="${u.isPro ? 'false' : 'true'}" class="ubtn px-3 py-1.5 rounded-xl ${u.isPro ? 'bg-amber-400 text-slate-950' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${u.isPro ? 'PRO مفعّل ⭐' : 'تحويل PRO'}</button>
+            <button data-act="status" data-uid="${esc(u.uid)}" data-val="${active ? 'suspended' : 'active'}" class="ubtn px-3 py-1.5 rounded-xl ${active ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-emerald-600 text-white'}">${active ? 'إيقاف' : 'تفعيل'}</button>
+            ${u.phone ? `<a href="${buildWaRemindUrl(u)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200">واتساب 📲</a>` : ''}
+            <button data-act="ad" data-uid="${esc(u.uid)}" data-val="${u.showAdBanner === true ? 'false' : u.showAdBanner === false ? 'null' : 'true'}" class="ubtn px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700">${typeof u.showAdBanner === 'boolean' ? (u.showAdBanner ? 'إعلان: ظاهر' : 'إعلان: مخفي') : 'إعلان: عام'}</button>
+          </div>
+        </div>`;
+      }).join('');
+    };
+
+    const render = () => {
+      const c = state.config || {};
+      document.getElementById('cfgPill').textContent = `$${c.pricePerMeterYear ?? 1} / عداد / سنة • مهلة ${c.trialDays ?? 30} يوم`;
+      document.getElementById('whishPill').textContent = `Whish: ${c.whishNumber || '79117048'}`;
+
+      document.getElementById('cfgTrialDays').value = c.trialDays ?? 30;
+      document.getElementById('cfgPriceYear').value = c.pricePerMeterYear ?? 1;
+      document.getElementById('cfgWhish').value = c.whishNumber || '79117048';
+      document.getElementById('cfgSupportWa').value = c.supportWhatsapp || '96179117048';
+      document.getElementById('cfgPayNote').value = c.paymentNote || '';
       document.getElementById('cfgShowAd').checked = !!c.showAdBanner;
       document.getElementById('cfgShowSolar').checked = c.showSolarInsight !== false;
       document.getElementById('cfgAdText').value = c.adText || '';
       document.getElementById('cfgAdWa').value = c.adWhatsapp || '';
-      document.getElementById('cfgAnn').value = c.announcement || '';
-      document.getElementById('statsLine').textContent = `المستخدمون: ${(state.users||[]).length} • الروابط: ${(state.invites||[]).length} • الإعلان: ${c.showAdBanner ? 'ظاهر' : 'مخفي'}`;
+      document.getElementById('cfgAnnounce').value = c.announcement || '';
 
-      const uEl = document.getElementById('usersList');
-      uEl.innerHTML = (state.users || []).length ? state.users.map(u => {
-        const label = u.email || u.phone || u.uid;
-        const active = u.status !== 'suspended';
-        const adState = typeof u.showAdBanner === 'boolean' ? (u.showAdBanner ? 'إعلان: ظاهر' : 'إعلان: مخفي') : 'إعلان: عام';
-        return `<div class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-xs">
-          <div class="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <div class="font-black text-sm num">${esc(label)} ${u.name ? `<span class="text-slate-500 font-bold">(${esc(u.name)})</span>` : ''}</div>
-              <div class="text-xs text-slate-500 mt-0.5">العدادات: <b class="num">${u.meterCount || 0}</b> • السعر: <b class="text-emerald-700 num">$1 / عداد / سنة</b>${u.isPro ? ' <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-black">PRO ⭐</span>' : (u.dueMetersCount > 0 ? ` <span class="text-rose-600 font-bold">(مستحق: $${u.dueAmountUsd})</span>` : '')} • آخر دخول: <span class="num">${fmtDate(u.lastSeen)}</span></div>
-              ${u.note ? `<div class="text-xs text-slate-500">ملاحظة: ${esc(u.note)}</div>` : ''}
-            </div>
-            <span class="px-2.5 py-1 rounded-full text-xs font-extrabold ${active ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}">${active ? 'فعّال' : 'موقوف'}</span>
-          </div>
-          ${(!u.isPro && Array.isArray(u.meterList) && u.meterList.length) ? `<div class="space-y-1.5 pt-1">${u.meterList.map(m => `<div class="flex items-center justify-between gap-2 bg-slate-50 rounded-xl px-2.5 py-1.5 text-xs border border-slate-200"><div class="truncate"><b>${esc(m.title)}</b> • ${m.expired ? '<span class="text-rose-600 font-black">منتهي (مستحق $1)</span>' : m.paid ? `<span class="text-emerald-700 font-bold">مدفوع حتى ${fmtDate(m.expiresAt)}</span>` : `<span class="text-amber-700 font-bold">مهلة شهر (بقي ${m.daysLeft} يوم)</span>`}</div><button data-act="payMeter" data-uid="${esc(u.uid)}" data-val="${esc(m.id)}" class="ubtn shrink-0 px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold">✓ دفع $1 (سنة)</button></div>`).join('')}</div>` : ''}
-          <div class="flex flex-wrap gap-2 text-xs font-bold">
-            <button data-act="status" data-uid="${esc(u.uid)}" data-val="${active ? 'suspended' : 'active'}" class="ubtn px-3 py-1.5 rounded-xl ${active ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-emerald-600 text-white'}">${active ? 'إيقاف الحساب' : 'تفعيل الحساب'}</button>
-            <button data-act="addDays" data-uid="${esc(u.uid)}" data-val="365" class="ubtn px-3 py-1.5 rounded-xl bg-blue-50 text-blue-800 border border-blue-200">✓ تجديد الكل سنة ($${Math.max(1, u.meterCount || 0)})</button>
-            <button data-act="pro" data-uid="${esc(u.uid)}" data-val="${u.isPro ? 'false' : 'true'}" class="ubtn px-3 py-1.5 rounded-xl ${u.isPro ? 'bg-amber-400 text-slate-950' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${u.isPro ? 'PRO مفعّل ⭐' : 'تحويل إلى PRO'}</button>
-            <button data-act="ad" data-uid="${esc(u.uid)}" data-val="${u.showAdBanner === true ? 'false' : u.showAdBanner === false ? 'null' : 'true'}" class="ubtn px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200">${adState}</button>
-            <button data-act="scan" data-uid="${esc(u.uid)}" data-val="${u.aiScanEnabled === false ? 'true' : 'false'}" class="ubtn px-3 py-1.5 rounded-xl bg-violet-50 text-violet-800 border border-violet-200">الكاميرا: ${u.aiScanEnabled === false ? 'موقوفة' : 'مفعّلة'}</button>
-          </div>
-        </div>`;
-      }).join('') : '<div class="bg-white rounded-2xl p-6 text-center text-sm text-slate-500">لا يوجد مستخدمون مسجّلون بعد.</div>';
+      const users = state.users || [];
+      const invites = state.invites || [];
+      const totalMeters = users.reduce((s, u) => s + (u.meterCount || 0), 0);
+      const proCount = users.filter(u => u.isPro).length;
+      const dueMeters = users.reduce((s, u) => s + (u.dueMetersCount || 0), 0);
+      const dueUsd = Math.round(users.reduce((s, u) => s + (u.dueAmountUsd || 0), 0) * 100) / 100;
+      const trialCount = users.reduce((s, u) => s + (u.isPro ? 0 : (u.meterList || []).filter(m => !m.expired && !m.paid).length), 0);
+      const activeInv = invites.filter(i => !i.revoked && !i.usedBy && Date.now() < Number(i.expiresAt)).length;
+      const usedInv = invites.filter(i => !!i.usedBy).length;
+
+      document.getElementById('kpiUsers').textContent = users.length;
+      document.getElementById('kpiProSub').textContent = `${proCount} PRO ⭐`;
+      document.getElementById('kpiMeters').textContent = totalMeters;
+      document.getElementById('kpiTrialSub').textContent = `${trialCount} ضمن المهلة`;
+      document.getElementById('kpiDueUsd').textContent = `$${dueUsd}`;
+      document.getElementById('kpiDueMeters').textContent = `${dueMeters} عداد منتهي`;
+      document.getElementById('kpiInvites').textContent = activeInv;
+      document.getElementById('kpiUsedInv').textContent = `${usedInv} تم استخدامه`;
+
+      const dueUsers = users.filter(u => !u.isPro && u.dueMetersCount > 0);
+      document.getElementById('dueSummaryList').innerHTML = dueUsers.length
+        ? dueUsers.slice(0, 5).map(u => `<div class="flex items-center justify-between bg-rose-50/70 border border-rose-200 rounded-2xl px-3 py-2"><div><b>${esc(u.name || u.phone || u.uid)}</b> • ${u.dueMetersCount} عداد منتهي</div><b class="text-rose-700 num">$${u.dueAmountUsd}</b></div>`).join('')
+        : '<div class="text-emerald-700 font-bold py-2">✓ ما في أي عداد مستحق حالياً.</div>';
+
+      renderUsers();
 
       const iEl = document.getElementById('invitesList');
-      iEl.innerHTML = (state.invites || []).length ? state.invites.map(inv => {
-        const expired = inv.expiresAt && Date.now() > inv.expiresAt;
-        const statusTxt = inv.revoked ? 'ملغى' : inv.usedBy ? 'مستخدم ✓' : expired ? 'منتهي' : 'متاح';
-        const statusCls = inv.revoked || expired ? 'bg-rose-100 text-rose-700' : inv.usedBy ? 'bg-slate-200 text-slate-700' : 'bg-emerald-100 text-emerald-800';
-        const link = `${appBaseUrl()}?invite=${inv.code}`;
-        return `<div class="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-          <div>
-            <div class="flex items-center gap-2">
-              <span class="font-black text-base num tracking-wider">${esc(inv.code)}</span>
-              <span class="px-2 py-0.5 rounded-full text-[11px] font-extrabold ${statusCls}">${statusTxt}</span>
+      iEl.innerHTML = invites.length ? invites.map(inv => {
+        const link = `${APP_URL}?invite=${inv.code}`;
+        const st = inv.revoked ? ['ملغي','bg-rose-100 text-rose-700'] : inv.usedBy ? ['مستخدم ومنتهي ✓','bg-slate-200 text-slate-700'] : (Date.now() > Number(inv.expiresAt) ? ['منتهي','bg-amber-100 text-amber-800'] : ['فعّال','bg-emerald-100 text-emerald-800']);
+        return `<div class="bg-white rounded-3xl border border-slate-200 p-4 space-y-2.5 shadow-xs">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <span class="font-black text-sm num tracking-wider">${esc(inv.code)}</span>
+              ${inv.name ? `<span class="text-xs font-bold text-slate-700 mr-1.5">${esc(inv.name)}</span>` : ''}
+              ${inv.phone ? `<span class="text-xs text-slate-500 num">(${esc(inv.phone)})</span>` : ''}
             </div>
-            <div class="text-xs text-slate-500 mt-0.5">${inv.note ? `الزبون: <b>${esc(inv.note)}</b> • ` : ''}مدة الحساب: <b>${inv.planDays || 'مفتوح'} يوم</b> • ينتهي الرابط: <span class="num">${fmtDate(inv.expiresAt)}</span></div>
+            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-black ${st[1]}">${st[0]}</span>
           </div>
-          <div class="flex gap-2 text-xs font-bold">
-            <a href="${esc(buildWaUrl(inv, link))}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white">واتساب</a>
-            <button data-copy="${esc(link)}" class="copybtn px-3 py-1.5 rounded-xl bg-blue-800 text-white">نسخ</button>
-            ${!inv.revoked && !inv.usedBy ? `<button data-revoke="${esc(inv.code)}" class="revbtn px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200">إلغاء</button>` : ''}
-          </div>
+          <div class="text-[11px] text-slate-500">صالح قبل الفتح حتى: <span class="num">${fmtDate(inv.expiresAt)}</span> • الخطة: ${Number(inv.planDays) === 0 ? 'PRO مجاني' : `${inv.planDays} يوم`}</div>
+          ${(!inv.revoked && !inv.usedBy) ? `<div class="flex flex-wrap gap-2">
+            <a href="${buildWaInviteUrl(inv, link)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-black">واتساب 📲</a>
+            <button data-copy="${esc(link)}" class="copyBtn px-3 py-1.5 rounded-xl bg-blue-50 text-blue-800 border border-blue-200 text-xs font-bold">نسخ الرابط</button>
+            <button data-revoke="${esc(inv.code)}" class="revBtn px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold">إلغاء</button>
+          </div>` : ''}
         </div>`;
-      }).join('') : '<div class="bg-white rounded-2xl p-6 text-center text-sm text-slate-500">لم تنشئ أي روابط دعوة بعد.</div>';
-    }
+      }).join('') : '<div class="lg:col-span-2 bg-white rounded-3xl p-8 text-center text-sm text-slate-500 border border-slate-200">لا يوجد روابط تفعيل بعد.</div>';
+    };
 
-    document.getElementById('adminLoginForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
+    const openEditModal = (uid) => {
+      const u = (state.users || []).find(x => x.uid === uid);
+      if (!u) return;
+      editingUid = uid;
+      document.getElementById('edName').value = u.name || '';
+      document.getElementById('edPhone').value = u.phone || '';
+      document.getElementById('edPrice').value = (u.customPrice !== null && u.customPrice !== undefined) ? u.customPrice : '';
+      document.getElementById('edScanLimit').value = u.dailyScanLimit ?? 10;
+      document.getElementById('edNote').value = u.note || '';
+
+      const mBox = document.getElementById('edMetersBox');
+      const meters = u.meterList || [];
+      mBox.innerHTML = meters.length ? `<div class="text-xs font-black text-slate-700 mb-1">تحكم مخصص لكل عداد:</div>` + meters.map(m => `
+        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2">
+          <div class="flex items-center justify-between text-xs">
+            <b class="text-slate-900">${esc(m.title)}</b>
+            <span class="${m.expired ? 'text-rose-600' : m.paid ? 'text-emerald-700' : 'text-amber-700'} font-bold">${m.expired ? 'منتهي' : m.paid ? 'مدفوع' : 'مهلة'} • ينتهي ${fmtDate(m.expiresAt)}</span>
+          </div>
+          <div class="flex flex-wrap gap-1.5 text-[11px] font-bold">
+            <button data-mact="add" data-mid="${esc(m.id)}" data-days="30" class="mbtn px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 border border-blue-200">+30 يوم</button>
+            <button data-mact="add" data-mid="${esc(m.id)}" data-days="365" class="mbtn px-2.5 py-1 rounded-lg bg-emerald-600 text-white">+سنة (مدفوع)</button>
+            <button data-mact="reset" data-mid="${esc(m.id)}" class="mbtn px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">تصفير المهلة</button>
+            <button data-mact="togglePaid" data-mid="${esc(m.id)}" data-paid="${m.paid ? 'false' : 'true'}" class="mbtn px-2.5 py-1 rounded-lg bg-slate-200 text-slate-800">${m.paid ? 'وضع غير مدفوع' : 'وضع مدفوع'}</button>
+          </div>
+          <div class="flex items-center gap-2">
+            <input type="date" value="${fmtIso(m.expiresAt)}" data-mid="${esc(m.id)}" class="mdate flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold num" />
+            <button data-mact="setDate" data-mid="${esc(m.id)}" class="mbtn px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold">تحديد التاريخ</button>
+          </div>
+        </div>`).join('') : '<div class="text-xs text-slate-400">لا يوجد عدادات مسجّلة لهذا الحساب بعد.</div>';
+
+      document.getElementById('editModal').classList.remove('hidden');
+    };
+
+    const loadAll = async () => {
+      try {
+        const data = await api('/api/admin/overview');
+        state = data;
+        document.getElementById('loginBox').classList.add('hidden');
+        document.getElementById('panelBox').classList.remove('hidden');
+        render();
+      } catch (e) {
+        sessionStorage.removeItem('kahraba_admin_key');
+        document.getElementById('panelBox').classList.add('hidden');
+        document.getElementById('loginBox').classList.remove('hidden');
+        const err = document.getElementById('loginErr');
+        err.textContent = e.message;
+        err.classList.remove('hidden');
+      }
+    };
+
+    document.getElementById('loginBtn').onclick = () => {
       adminKey = document.getElementById('adminKeyInput').value.trim();
-      sessionStorage.setItem(KEY_STORE, adminKey);
-      await loadAll();
-    });
+      if (!adminKey) return;
+      sessionStorage.setItem('kahraba_admin_key', adminKey);
+      loadAll();
+    };
+    document.getElementById('adminKeyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('loginBtn').click(); });
 
-    document.getElementById('refreshBtn').addEventListener('click', loadAll);
-    document.getElementById('logoutBtn').addEventListener('click', () => { sessionStorage.removeItem(KEY_STORE); location.reload(); });
+    const doLogout = () => { sessionStorage.removeItem('kahraba_admin_key'); location.reload(); };
+    document.getElementById('logoutBtn').onclick = doLogout;
+    document.getElementById('logoutBtnDesk').onclick = doLogout;
+    document.getElementById('refreshBtn').onclick = loadAll;
+    document.getElementById('refreshBtnDesk').onclick = loadAll;
 
-    document.querySelectorAll('.atab').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const t = btn.dataset.tab;
-        document.querySelectorAll('.atab').forEach(b => b.className = 'atab py-2.5 rounded-xl text-slate-600');
-        btn.className = 'atab py-2.5 rounded-xl bg-blue-800 text-white';
-        ['config', 'users', 'invites'].forEach(k => document.getElementById('tab-' + k).classList.toggle('hidden', k !== t));
+    document.getElementById('userSearch').addEventListener('input', renderUsers);
+    document.querySelectorAll('.uf-btn').forEach(b => b.addEventListener('click', () => {
+      userFilter = b.dataset.f;
+      document.querySelectorAll('.uf-btn').forEach(x => {
+        const act = x.dataset.f === userFilter;
+        x.classList.toggle('bg-slate-900', act); x.classList.toggle('text-white', act);
+        x.classList.toggle('bg-slate-100', !act); x.classList.toggle('text-slate-700', !act);
       });
-    });
+      renderUsers();
+    }));
 
-    document.getElementById('saveCfgBtn').addEventListener('click', async () => {
-      const res = await api('/api/admin/config', 'POST', {
-        showAdBanner: document.getElementById('cfgShowAd').checked,
-        showSolarInsight: document.getElementById('cfgShowSolar').checked,
-        adText: document.getElementById('cfgAdText').value.trim(),
-        adWhatsapp: document.getElementById('cfgAdWa').value.trim(),
-        announcement: document.getElementById('cfgAnn').value.trim()
-      });
-      if (res.ok) { state.config = res.config; render(); toast('تم حفظ الإعدادات ✓'); }
-      else toast(res.error || 'فشل الحفظ', true);
-    });
+    document.getElementById('saveCfgBtn').onclick = async () => {
+      try {
+        await api('/api/admin/config', 'POST', {
+          trialDays: Number(document.getElementById('cfgTrialDays').value),
+          pricePerMeterYear: Number(document.getElementById('cfgPriceYear').value),
+          whishNumber: document.getElementById('cfgWhish').value.trim(),
+          supportWhatsapp: document.getElementById('cfgSupportWa').value.trim(),
+          paymentNote: document.getElementById('cfgPayNote').value.trim(),
+          showAdBanner: document.getElementById('cfgShowAd').checked,
+          showSolarInsight: document.getElementById('cfgShowSolar').checked,
+          adText: document.getElementById('cfgAdText').value.trim(),
+          adWhatsapp: document.getElementById('cfgAdWa').value.trim(),
+          announcement: document.getElementById('cfgAnnounce').value.trim()
+        });
+        toast('تم حفظ الإعدادات وتطبيقها فوراً ✓');
+        loadAll();
+      } catch (e) { toast(e.message); }
+    };
 
-    document.getElementById('usersList').addEventListener('click', async (e) => {
-      const b = e.target.closest('.ubtn'); if (!b) return;
-      const uid = b.dataset.uid, act = b.dataset.act, val = b.dataset.val;
-      const body = { uid };
-      if (act === 'status') body.status = val;
-      if (act === 'addDays') body.addDays = Number(val);
-      if (act === 'payMeter') { body.payMeterId = val; body.addDays = 365; }
-      if (act === 'clearExp') body.clearExpiry = true;
-      if (act === 'pro') body.isPro = (val === 'true');
-      if (act === 'ad') body.showAdBanner = val === 'null' ? null : (val === 'true');
-      if (act === 'scan') body.aiScanEnabled = val === 'true';
-      const res = await api('/api/admin/user', 'POST', body);
-      if (res.ok) { toast('تم تحديث المستخدم ✓'); loadAll(); }
-      else toast(res.error || 'فشل التحديث', true);
-    });
-
-    document.getElementById('createInvBtn').addEventListener('click', async () => {
-      const name = document.getElementById('invName').value.trim();
-      const phone = document.getElementById('invPhone').value.trim();
-      const res = await api('/api/admin/invite', 'POST', {
-        name, phone, note: name,
-        validHours: Number(document.getElementById('invHours').value),
-        planDays: Number(document.getElementById('invPlan').value)
-      });
-      if (res.ok) {
+    document.getElementById('createInvBtn').onclick = async () => {
+      try {
+        const name = document.getElementById('invName').value.trim();
+        const phone = document.getElementById('invPhone').value.trim();
+        const r = await api('/api/admin/invite', 'POST', {
+          name, phone,
+          note: name,
+          validHours: Number(document.getElementById('invHours').value),
+          planDays: Number(document.getElementById('invPlan').value)
+        });
+        const link = `${APP_URL}?invite=${r.invite.code}`;
+        document.getElementById('invResultLink').value = link;
+        document.getElementById('invWaBtn').href = buildWaInviteUrl(r.invite, link);
+        document.getElementById('invResultBox').classList.remove('hidden');
         document.getElementById('invName').value = '';
         document.getElementById('invPhone').value = '';
-        const link = `${appBaseUrl()}?invite=${res.invite.code}`;
-        const wa = buildWaUrl(res.invite, link);
-        try { await navigator.clipboard.writeText(link); } catch (e) {}
-        toast('تم إنشاء الرابط — جاهز للإرسال بالواتساب ✓');
-        window.open(wa, '_blank');
+        toast('تم إنشاء رابط التفعيل ✓');
         loadAll();
-      } else toast(res.error || 'فشل الإنشاء', true);
+      } catch (e) { toast(e.message); }
+    };
+
+    document.getElementById('invCopyBtn').onclick = () => {
+      navigator.clipboard.writeText(document.getElementById('invResultLink').value).catch(() => {});
+      toast('تم نسخ الرابط ✓');
+    };
+
+    document.getElementById('closeEditModal').onclick = () => document.getElementById('editModal').classList.add('hidden');
+    document.getElementById('saveUserEdBtn').onclick = async () => {
+      if (!editingUid) return;
+      try {
+        const priceVal = document.getElementById('edPrice').value.trim();
+        await api('/api/admin/user', 'POST', {
+          uid: editingUid,
+          name: document.getElementById('edName').value.trim(),
+          phone: document.getElementById('edPhone').value.trim(),
+          customPrice: priceVal === '' ? null : Number(priceVal),
+          dailyScanLimit: Number(document.getElementById('edScanLimit').value),
+          note: document.getElementById('edNote').value.trim()
+        });
+        toast('تم حفظ بيانات الزبون ✓');
+        await loadAll();
+        openEditModal(editingUid);
+      } catch (e) { toast(e.message); }
+    };
+
+    document.getElementById('edMetersBox').addEventListener('click', async (e) => {
+      const btn = e.target.closest('.mbtn');
+      if (!btn || !editingUid) return;
+      const mid = btn.dataset.mid;
+      const act = btn.dataset.mact;
+      const body = { uid: editingUid, payMeterId: mid };
+      if (act === 'add') body.addDays = Number(btn.dataset.days);
+      if (act === 'reset') body.resetMeterTrial = true;
+      if (act === 'togglePaid') body.markPaid = btn.dataset.paid === 'true';
+      if (act === 'setDate') {
+        const inp = document.querySelector(`.mdate[data-mid="${CSS.escape(mid)}"]`);
+        if (!inp || !inp.value) return;
+        body.setMeterExpiry = inp.value;
+      }
+      try {
+        await api('/api/admin/user', 'POST', body);
+        toast('تم تحديث العداد ✓');
+        await loadAll();
+        openEditModal(editingUid);
+      } catch (err) { toast(err.message); }
     });
 
-    document.getElementById('invitesList').addEventListener('click', async (e) => {
-      const cb = e.target.closest('.copybtn');
-      if (cb) { try { await navigator.clipboard.writeText(cb.dataset.copy); toast('تم نسخ رابط التفعيل ✓'); } catch (err) { toast('تعذّر النسخ', true); } return; }
-      const rb = e.target.closest('.revbtn');
-      if (rb) {
-        const res = await api('/api/admin/invite/revoke', 'POST', { code: rb.dataset.revoke });
-        if (res.ok) { toast('تم إلغاء الرابط'); loadAll(); }
+    document.body.addEventListener('click', async (e) => {
+      const ubtn = e.target.closest('.ubtn');
+      if (ubtn) {
+        const uid = ubtn.dataset.uid, act = ubtn.dataset.act, val = ubtn.dataset.val;
+        if (act === 'edit') { openEditModal(uid); return; }
+        const body = { uid };
+        if (act === 'status') body.status = val;
+        if (act === 'payMeter') { body.payMeterId = val; body.addDays = 365; }
+        if (act === 'pro') body.isPro = (val === 'true');
+        if (act === 'ad') body.showAdBanner = val === 'null' ? null : (val === 'true');
+        try { await api('/api/admin/user', 'POST', body); toast('تم التحديث ✓'); loadAll(); } catch (err) { toast(err.message); }
+      }
+      const cbtn = e.target.closest('.copyBtn');
+      if (cbtn) { navigator.clipboard.writeText(cbtn.dataset.copy).catch(() => {}); toast('تم نسخ الرابط ✓'); }
+      const rbtn = e.target.closest('.revBtn');
+      if (rbtn) {
+        try { await api('/api/admin/invite/revoke', 'POST', { code: rbtn.dataset.revoke }); toast('تم إلغاء الرابط'); loadAll(); } catch (err) { toast(err.message); }
       }
     });
 
