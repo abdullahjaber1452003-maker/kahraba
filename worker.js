@@ -5,13 +5,17 @@ export default {
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Key'
     };
+    const secHeaders = {
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'strict-origin-when-cross-origin'
+    };
     const jsonRes = (obj, status = 200) =>
       new Response(JSON.stringify(obj), {
         status,
-        headers: { 'Content-Type': 'application/json', ...cors }
+        headers: { 'Content-Type': 'application/json', ...cors, ...secHeaders }
       });
 
-    if (request.method === 'OPTIONS') return new Response(null, { headers: cors });
+    if (request.method === 'OPTIONS') return new Response(null, { headers: { ...cors, ...secHeaders } });
 
     const url = new URL(request.url);
     const path = url.pathname;
@@ -22,13 +26,24 @@ export default {
       adText: 'أعلن عن الطاقة الشمسية أو خدماتك هنا',
       adWhatsapp: 'https://wa.me/96171036413',
       showSolarInsight: true,
-      announcement: ''
+      announcement: '',
+      trialDays: 30,
+      pricePerMeterYear: 1,
+      whishNumber: '79117048',
+      supportWhatsapp: '96179117048',
+      paymentNote: ''
     };
 
     const getGlobalConfig = async () => {
       try {
         const raw = await KV.get('config:global');
-        return raw ? { ...DEFAULT_CONFIG, ...JSON.parse(raw) } : { ...DEFAULT_CONFIG };
+        const parsed = raw ? JSON.parse(raw) : {};
+        const merged = { ...DEFAULT_CONFIG, ...parsed };
+        merged.trialDays = Math.max(0, Math.min(365, Number(merged.trialDays) || 30));
+        merged.pricePerMeterYear = Math.max(0, Number.isFinite(Number(merged.pricePerMeterYear)) ? Number(merged.pricePerMeterYear) : 1);
+        merged.whishNumber = String(merged.whishNumber || '79117048').trim();
+        merged.supportWhatsapp = String(merged.supportWhatsapp || '96179117048').replace(/\D/g, '') || '96179117048';
+        return merged;
       } catch (e) {
         return { ...DEFAULT_CONFIG };
       }
@@ -52,6 +67,36 @@ export default {
       }
     };
 
+    const getPayments = async () => {
+      try {
+        const raw = await KV.get('payments:log');
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr : [];
+      } catch (e) {
+        return [];
+      }
+    };
+
+    const logPayment = async (entry) => {
+      const arr = await getPayments();
+      const rec = {
+        id: 'pay_' + crypto.randomUUID().replace(/-/g, '').slice(0, 10),
+        uid: String(entry.uid || ''),
+        name: String(entry.name || '').slice(0, 80),
+        phone: String(entry.phone || '').slice(0, 20),
+        meterId: String(entry.meterId || '').slice(0, 40),
+        meterTitle: String(entry.meterTitle || '').slice(0, 60),
+        amountUsd: Math.round((Number(entry.amountUsd) || 0) * 100) / 100,
+        days: Number(entry.days) || 365,
+        method: ['whish', 'cash', 'manual'].includes(entry.method) ? entry.method : 'whish',
+        note: String(entry.note || '').slice(0, 120),
+        createdAt: Date.now()
+      };
+      arr.unshift(rec);
+      await KV.put('payments:log', JSON.stringify(arr.slice(0, 500)));
+      return rec;
+    };
+
     const getUserMeta = async (uid) => {
       try {
         const raw = await KV.get(`meta:${uid}`);
@@ -61,59 +106,118 @@ export default {
       }
     };
 
-    const TRIAL_DAYS = 30;
-    const YEARLY_USD_PER_METER = 1;
-    const WHISH_NUMBER = '79117048';
+    // Salted SHA-256 PIN hashing (backward-compatible with legacy plaintext PINs)
+    const hashPin = async (pin, salt) => {
+      const data = new TextEncoder().encode(`${salt}:${String(pin || '')}`);
+      const buf = await crypto.subtle.digest('SHA-256', data);
+      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    };
 
-    const syncMeterBilling = (meta, meters) => {
+    const verifyPin = async (user, rawPin) => {
+      if (user.pinHash && user.pinSalt) {
+        const computed = await hashPin(rawPin, user.pinSalt);
+        if (computed.length !== user.pinHash.length) return false;
+        let diff = 0;
+        for (let i = 0; i < computed.length; i++) diff |= computed.charCodeAt(i) ^ user.pinHash.charCodeAt(i);
+        return diff === 0;
+      }
+      return String(user.pin || '') === String(rawPin || '');
+    };
+
+    const checkLoginRateLimit = async (phone) => {
+      const key = `rl:auth:${phone}`;
+      const raw = Number(await KV.get(key)) || 0;
+      return raw >= 8;
+    };
+
+    const bumpLoginFail = async (phone) => {
+      const key = `rl:auth:${phone}`;
+      const raw = Number(await KV.get(key)) || 0;
+      await KV.put(key, String(raw + 1), { expirationTtl: 900 });
+    };
+
+    const clearLoginFail = async (phone) => {
+      try { await KV.delete(`rl:auth:${phone}`); } catch (e) {}
+    };
+
+    const syncMeterBilling = (meta, meters, globalCfg) => {
       const now = Date.now();
+      const trialDays = Math.max(0, Number(globalCfg.trialDays) || 30);
       const mb = (meta && meta.meterBilling && typeof meta.meterBilling === 'object') ? { ...meta.meterBilling } : {};
       let changed = false;
       const list = Array.isArray(meters) ? meters : [];
+      const activeIds = new Set();
+
       for (const m of list) {
         if (!m || !m.id) continue;
+        activeIds.add(m.id);
         const title = (m.settings && m.settings.title) ? String(m.settings.title).slice(0, 60) : '';
         if (!mb[m.id]) {
-          // Every meter (1st, 2nd, etc.) gets its own 30-day free trial
+          // Each meter independently receives its own free trial period
           mb[m.id] = {
             createdAt: now,
-            expiresAt: now + TRIAL_DAYS * 86400000,
+            expiresAt: now + trialDays * 86400000,
             paid: false,
+            removed: false,
             title
           };
           changed = true;
-        } else if (title && mb[m.id].title !== title) {
-          mb[m.id] = { ...mb[m.id], title };
+        } else {
+          const next = { ...mb[m.id] };
+          let localChanged = false;
+          if (title && next.title !== title) { next.title = title; localChanged = true; }
+          if (next.removed) { next.removed = false; localChanged = true; }
+          if (localChanged) { mb[m.id] = next; changed = true; }
+        }
+      }
+
+      // Preserve deleted meters in billing history (marked removed) for audit safety
+      for (const id of Object.keys(mb)) {
+        if (!activeIds.has(id) && !mb[id].removed) {
+          mb[id] = { ...mb[id], removed: true };
           changed = true;
         }
       }
+
       return { meterBilling: mb, changed };
     };
 
-    const summarizeMeters = (meta) => {
-      if (!meta || meta.isPro) return { meters: [], dueCount: 0, dueUsd: 0, trialMeters: [] };
+    const summarizeMeters = (meta, globalCfg) => {
+      const defaultPrice = Number.isFinite(Number(globalCfg.pricePerMeterYear)) ? Number(globalCfg.pricePerMeterYear) : 1;
+      const unitPrice = (meta && meta.customPrice !== null && meta.customPrice !== undefined && meta.customPrice !== '' && Number.isFinite(Number(meta.customPrice)))
+        ? Math.max(0, Number(meta.customPrice))
+        : defaultPrice;
+
+      if (!meta || meta.isPro) return { meters: [], dueCount: 0, dueUsd: 0, trialMeters: [], unitPrice: 0 };
       const now = Date.now();
+      const trialDays = Math.max(1, Number(globalCfg.trialDays) || 30);
       const mb = (meta.meterBilling && typeof meta.meterBilling === 'object') ? meta.meterBilling : {};
       const meters = [];
       const trialMeters = [];
       let dueCount = 0;
+
       for (const [id, info] of Object.entries(mb)) {
-        const exp = Number(info.expiresAt || (now + TRIAL_DAYS * 86400000));
+        if (info.removed) continue;
+        const exp = Number(info.expiresAt || (now + trialDays * 86400000));
         const daysLeft = Math.ceil((exp - now) / 86400000);
-        const expired = daysLeft <= 0;
+        const expired = daysLeft <= 0 && unitPrice > 0;
         if (expired) dueCount++;
         const item = {
           id,
           title: info.title || id,
           paid: !!info.paid,
+          createdAt: Number(info.createdAt || now),
           expiresAt: exp,
           daysLeft,
-          expired
+          expired,
+          priceUsd: unitPrice
         };
         meters.push(item);
         if (!expired && !info.paid) trialMeters.push(item);
       }
-      return { meters, dueCount, dueUsd: dueCount * YEARLY_USD_PER_METER, trialMeters };
+
+      const dueUsd = Math.round(dueCount * unitPrice * 100) / 100;
+      return { meters, dueCount, dueUsd, trialMeters, unitPrice };
     };
 
     const touchUserMeta = async (uid, extra = {}) => {
@@ -122,6 +226,8 @@ export default {
         status: 'active',
         expiresAt: null,
         isTrial: true,
+        isPro: false,
+        customPrice: null,
         meterBilling: {},
         showAdBanner: null,
         showSolarInsight: null,
@@ -137,7 +243,7 @@ export default {
     };
 
     const resolveEffectiveConfig = (globalCfg, meta) => {
-      const mSum = summarizeMeters(meta);
+      const mSum = summarizeMeters(meta, globalCfg);
       return {
         showAdBanner: meta && typeof meta.showAdBanner === 'boolean' ? meta.showAdBanner : !!globalCfg.showAdBanner,
         adText: globalCfg.adText || DEFAULT_CONFIG.adText,
@@ -149,21 +255,25 @@ export default {
         expiresAt: meta ? meta.expiresAt || null : null,
         isTrial: meta && !meta.isPro ? (mSum.trialMeters.length > 0) : false,
         isPro: meta ? !!meta.isPro : false,
-        trialDays: TRIAL_DAYS,
-        pricePerMeterYear: YEARLY_USD_PER_METER,
-        whishNumber: WHISH_NUMBER,
+        trialDays: globalCfg.trialDays,
+        pricePerMeterYear: mSum.unitPrice !== undefined ? mSum.unitPrice : globalCfg.pricePerMeterYear,
+        whishNumber: globalCfg.whishNumber,
+        supportWhatsapp: globalCfg.supportWhatsapp,
+        paymentNote: globalCfg.paymentNote || '',
         meterBilling: mSum.meters,
         dueMetersCount: mSum.dueCount,
-        dueAmountUsd: mSum.dueUsd
+        dueAmountUsd: mSum.dueUsd,
+        userName: meta ? (meta.name || '') : '',
+        userPhone: meta ? (meta.phone || '') : ''
       };
     };
 
-    const isAccountBlocked = (meta) => {
+    const isAccountBlocked = (meta, globalCfg) => {
       if (!meta || meta.isPro) return null;
       if (meta.status === 'suspended') return 'تم إيقاف هذا الحساب من الإدارة. تواصل معنا للتفعيل.';
-      const mSum = summarizeMeters(meta);
+      const mSum = summarizeMeters(meta, globalCfg);
       if (mSum.meters.length > 0 && mSum.dueCount >= mSum.meters.length) {
-        return `انتهت مهلة الشهر المجاني. اشتراك سنة كاملة ($${mSum.dueUsd} = $1 × ${mSum.dueCount} عداد) عبر Whish Money على الرقم ${WHISH_NUMBER}.`;
+        return `انتهت مهلة التجربة المجانية (${globalCfg.trialDays} يوم). المستحق $${mSum.dueUsd} لسنة كاملة عبر Whish Money على الرقم ${globalCfg.whishNumber}.`;
       }
       return null;
     };
@@ -186,7 +296,7 @@ export default {
       return null;
     };
 
-    const redeemInviteCode = async (rawCode, uid) => {
+    const redeemInviteCode = async (rawCode, uid, globalCfg) => {
       const code = String(rawCode || '').trim().toUpperCase();
       if (!code) return { ok: false, error: 'أدخل كود التفعيل' };
       const key = `invite:${code}`;
@@ -203,18 +313,19 @@ export default {
         inv.usedAt = Date.now();
         await KV.put(key, JSON.stringify(inv));
       }
-      const planDays = inv.planDays !== undefined ? Number(inv.planDays) : TRIAL_DAYS;
-      const isProInvite = planDays === 0;
+      const existing = await getUserMeta(uid);
+      const planDays = inv.planDays !== undefined ? Number(inv.planDays) : globalCfg.trialDays;
+      const keepPro = (existing && existing.isPro) || planDays === 0;
       const meta = await touchUserMeta(uid, {
         status: 'active',
-        isPro: isProInvite ? true : false,
+        isPro: !!keepPro,
         expiresAt: null,
-        isTrial: planDays === TRIAL_DAYS,
-        invitePlanDays: planDays,
+        isTrial: !keepPro && planDays <= globalCfg.trialDays,
+        invitePlanDays: keepPro ? 0 : planDays,
         inviteCode: code,
-        name: inv.name || '',
-        phone: inv.phone || '',
-        note: inv.note || inv.name || ''
+        name: inv.name || (existing && existing.name) || '',
+        phone: inv.phone || (existing && existing.phone) || '',
+        note: inv.note || inv.name || (existing && existing.note) || ''
       });
       return { ok: true, invite: inv, meta };
     };
@@ -227,144 +338,175 @@ export default {
       return jsonRes({ ok: true, config: resolveEffectiveConfig(globalCfg, meta) });
     }
 
-    // 1) Verify Invite Link/Code (public check before login)
+    // 1) Verify Single-Use Invite Link
     if (path === '/api/invite/verify' && request.method === 'POST') {
       try {
+        const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+        const rlKey = `rl:inv:${ip}`;
+        const tries = Number(await KV.get(rlKey)) || 0;
+        if (tries >= 25) return jsonRes({ ok: false, error: 'محاولات كثيرة. انتظر قليلاً ثم أعد المحاولة.' }, 429);
+        await KV.put(rlKey, String(tries + 1), { expirationTtl: 600 });
+
         const { code } = await request.json();
         const clean = String(code || '').trim().toUpperCase();
-        if (!clean) return jsonRes({ ok: false, error: 'الكود مفقود' }, 400);
+        if (!clean) return jsonRes({ ok: false, error: 'كود مفقود' }, 400);
         const invRaw = await KV.get(`invite:${clean}`);
-        if (!invRaw) return jsonRes({ ok: false, error: 'رابط التفعيل غير صالح' }, 404);
+        if (!invRaw) return jsonRes({ ok: false, error: 'الرابط غير صالح' }, 404);
         const inv = JSON.parse(invRaw);
         if (inv.revoked) return jsonRes({ ok: false, error: 'تم إلغاء هذا الرابط' }, 403);
-        if (inv.usedBy) return jsonRes({ ok: false, error: 'هذا الرابط استُخدم مسبقاً ولا يمكن فتحه عند شخص آخر' }, 403);
-        if (inv.expiresAt && Date.now() > Number(inv.expiresAt)) return jsonRes({ ok: false, error: 'انتهت مدة صلاحية هذا الرابط' }, 403);
-        return jsonRes({ ok: true, valid: true, planDays: inv.planDays || 0, expiresAt: inv.expiresAt, note: inv.note || '' });
+        if (inv.usedBy) return jsonRes({ ok: false, error: 'هذا الرابط تم استخدامه مسبقاً وهو الآن منتهي الصلاحية' }, 403);
+        if (inv.expiresAt && Date.now() > Number(inv.expiresAt)) return jsonRes({ ok: false, error: 'انتهت مدة صلاحية الرابط' }, 403);
+        return jsonRes({ ok: true, invite: { code: inv.code, planDays: inv.planDays, name: inv.name || '', phone: inv.phone || '', note: inv.note || '' } });
       } catch (e) {
-        return jsonRes({ ok: false, error: 'تعذّر التحقق من الكود' }, 500);
+        return jsonRes({ ok: false, error: 'فشل التحقق' }, 500);
       }
     }
 
-    // 2) Redeem Invite Code for Logged-in User
+    // 2) Redeem Invite Code for logged-in user
     if (path === '/api/invite/redeem' && request.method === 'POST') {
       const uid = await getAuthUid();
       if (!uid) return jsonRes({ ok: false, error: 'سجّل الدخول أولاً' }, 401);
-      const { code } = await request.json();
-      const res = await redeemInviteCode(code, uid);
-      if (!res.ok) return jsonRes(res, 403);
       const globalCfg = await getGlobalConfig();
+      const { code } = await request.json();
+      const res = await redeemInviteCode(code, uid, globalCfg);
+      if (!res.ok) return jsonRes(res, 400);
       return jsonRes({ ok: true, config: resolveEffectiveConfig(globalCfg, res.meta) });
     }
 
-    // 3) Phone + PIN Auth
+    // 3) Phone + PIN Auth (with SHA-256 PIN hashing & brute-force protection)
     if (path === '/api/auth' && request.method === 'POST') {
       try {
+        const globalCfg = await getGlobalConfig();
         const { phone, pin, initialData, inviteCode } = await request.json();
         const cleanPhone = String(phone || '').replace(/\D/g, '');
         const cleanPin = String(pin || '').trim();
-        if (cleanPhone.length < 6 || cleanPin.length < 4) {
-          return jsonRes({ ok: false, error: 'رقم الهاتف أو الرمز السري غير صالح' }, 400);
+        if (cleanPhone.length < 7 || cleanPin.length < 4) {
+          return jsonRes({ ok: false, error: 'أدخل رقم هاتف صحيح ورمز PIN (4 أرقام على الأقل)' }, 400);
         }
-        const userKey = `user:phone:${cleanPhone}`;
-        const existingRaw = await KV.get(userKey);
+
+        if (await checkLoginRateLimit(cleanPhone)) {
+          return jsonRes({ ok: false, error: 'محاولات دخول خاطئة كثيرة. انتظر 15 دقيقة ثم أعد المحاولة.' }, 429);
+        }
+
+        const existingRaw = await KV.get(`user:${cleanPhone}`);
         if (existingRaw) {
           const user = JSON.parse(existingRaw);
-          if (user.pin !== cleanPin) {
-            return jsonRes({ ok: false, error: 'الرمز السري غير صحيح' }, 401);
+          const okPin = await verifyPin(user, cleanPin);
+          if (!okPin) {
+            await bumpLoginFail(cleanPhone);
+            return jsonRes({ ok: false, error: 'رمز PIN غير صحيح لهذا الرقم' }, 401);
           }
-          let meta = await touchUserMeta(user.uid, { phone: cleanPhone, shareId: user.shareId, provider: 'phone' });
+          await clearLoginFail(cleanPhone);
+
+          // Seamlessly upgrade legacy plaintext PIN to salted SHA-256
+          if (!user.pinHash) {
+            const salt = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+            user.pinSalt = salt;
+            user.pinHash = await hashPin(cleanPin, salt);
+            delete user.pin;
+            await KV.put(`user:${cleanPhone}`, JSON.stringify(user));
+          }
+
           if (inviteCode) {
-            const red = await redeemInviteCode(inviteCode, user.uid);
-            if (!red.ok) return jsonRes(red, 403);
-            meta = red.meta;
+            const red = await redeemInviteCode(inviteCode, user.uid, globalCfg);
+            if (!red.ok) return jsonRes({ ok: false, error: red.error }, 400);
           }
-          const blocked = isAccountBlocked(meta);
+          let meta = await touchUserMeta(user.uid, { phone: cleanPhone });
+          const blocked = isAccountBlocked(meta, globalCfg);
+          if (meta.status === 'suspended') return jsonRes({ ok: false, error: blocked }, 403);
           const dataRaw = await KV.get(`data:${user.uid}`);
-          const globalCfg = await getGlobalConfig();
+          let dataObj = dataRaw ? JSON.parse(dataRaw) : null;
+          if (dataObj && Array.isArray(dataObj.meters)) {
+            const synced = syncMeterBilling(meta, dataObj.meters, globalCfg);
+            if (synced.changed) {
+              meta = { ...meta, meterBilling: synced.meterBilling };
+              await KV.put(`meta:${user.uid}`, JSON.stringify(meta));
+            }
+          }
           return jsonRes({
             ok: true,
             isNew: false,
             token: user.token,
             shareId: user.shareId,
-            blocked: blocked || null,
+            phone: cleanPhone,
             config: resolveEffectiveConfig(globalCfg, meta),
-            data: dataRaw ? JSON.parse(dataRaw) : null
+            data: dataObj
           });
         }
 
         const uid = 'u_' + crypto.randomUUID().replace(/-/g, '').slice(0, 12);
         if (inviteCode) {
           const invRaw = await KV.get(`invite:${String(inviteCode).trim().toUpperCase()}`);
-          if (!invRaw) return jsonRes({ ok: false, error: 'كود التفعيل غير صالح' }, 403);
+          if (!invRaw) return jsonRes({ ok: false, error: 'رابط التفعيل غير صالح' }, 400);
           const inv = JSON.parse(invRaw);
           if (inv.revoked || inv.usedBy || (inv.expiresAt && Date.now() > Number(inv.expiresAt))) {
-            return jsonRes({ ok: false, error: 'هذا الرابط غير متاح أو مستخدم مسبقاً' }, 403);
+            return jsonRes({ ok: false, error: 'رابط التفعيل منتهي الصلاحية أو مستخدم' }, 400);
           }
         }
+
+        const salt = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+        const pinHash = await hashPin(cleanPin, salt);
         const token = 'tk_' + crypto.randomUUID().replace(/-/g, '');
         const shareId = 'sh_' + crypto.randomUUID().replace(/-/g, '').slice(0, 10);
-        const userObj = { uid, phone: cleanPhone, pin: cleanPin, token, shareId, createdAt: Date.now() };
-        await KV.put(userKey, JSON.stringify(userObj));
+        const userObj = { uid, phone: cleanPhone, pinSalt: salt, pinHash, token, shareId, createdAt: Date.now() };
+        await KV.put(`user:${cleanPhone}`, JSON.stringify(userObj));
         await KV.put(`token:${token}`, uid);
         await KV.put(`share:${shareId}`, uid);
         if (initialData) await KV.put(`data:${uid}`, JSON.stringify(initialData));
-        let meta = await touchUserMeta(uid, { phone: cleanPhone, shareId, provider: 'phone', createdAt: Date.now() });
-        if (inviteCode) {
-          const red = await redeemInviteCode(inviteCode, uid);
-          if (red.ok) meta = red.meta;
-        }
-        const globalCfg = await getGlobalConfig();
 
+        let meta;
+        if (inviteCode) {
+          const red = await redeemInviteCode(inviteCode, uid, globalCfg);
+          meta = red.ok ? red.meta : await touchUserMeta(uid, { phone: cleanPhone });
+        } else {
+          meta = await touchUserMeta(uid, { phone: cleanPhone });
+        }
         return jsonRes({
           ok: true,
           isNew: true,
           token,
           shareId,
+          phone: cleanPhone,
           config: resolveEffectiveConfig(globalCfg, meta),
           data: initialData || null
         });
       } catch (e) {
-        return jsonRes({ ok: false, error: 'خطأ في الخادم' }, 500);
+        return jsonRes({ ok: false, error: 'auth_failed' }, 500);
       }
     }
 
     // 4) Google Sign-In Auth (verifies Google ID token)
     if (path === '/api/auth/google' && request.method === 'POST') {
       try {
+        const globalCfg = await getGlobalConfig();
         const { idToken, initialData, inviteCode } = await request.json();
-        if (!idToken) return jsonRes({ ok: false, error: 'رمز Google مفقود' }, 400);
+        if (!idToken) return jsonRes({ ok: false, error: 'idToken مفقود' }, 400);
 
         const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`);
-        if (!verifyRes.ok) return jsonRes({ ok: false, error: 'فشل التحقق من حساب Google' }, 401);
-        const profile = await verifyRes.json();
-        if (env.GOOGLE_CLIENT_ID && profile.aud !== env.GOOGLE_CLIENT_ID) {
-          return jsonRes({ ok: false, error: 'Client ID غير مطابق' }, 401);
-        }
-        const sub = profile.sub;
-        const email = profile.email || '';
-        const name = profile.name || '';
+        if (!verifyRes.ok) return jsonRes({ ok: false, error: 'تعذّر التحقق من حساب Google' }, 401);
+        const payload = await verifyRes.json();
+        const sub = payload.sub;
+        const email = payload.email || '';
+        const name = payload.name || email;
         if (!sub) return jsonRes({ ok: false, error: 'بيانات Google غير مكتملة' }, 401);
 
-        const userKey = `user:google:${sub}`;
-        const existingRaw = await KV.get(userKey);
+        const existingRaw = await KV.get(`guser:${sub}`);
         if (existingRaw) {
           const user = JSON.parse(existingRaw);
-          let meta = await touchUserMeta(user.uid, { email: user.email || email, name: user.name || name, shareId: user.shareId, provider: 'google' });
           if (inviteCode) {
-            const red = await redeemInviteCode(inviteCode, user.uid);
-            if (!red.ok) return jsonRes(red, 403);
-            meta = red.meta;
+            const red = await redeemInviteCode(inviteCode, user.uid, globalCfg);
+            if (!red.ok) return jsonRes({ ok: false, error: red.error }, 400);
           }
+          const meta = await touchUserMeta(user.uid, { email, name });
+          if (meta.status === 'suspended') return jsonRes({ ok: false, error: isAccountBlocked(meta, globalCfg) }, 403);
           const dataRaw = await KV.get(`data:${user.uid}`);
-          const globalCfg = await getGlobalConfig();
           return jsonRes({
             ok: true,
             isNew: false,
             token: user.token,
             shareId: user.shareId,
-            email: user.email || email,
-            name: user.name || name,
-            blocked: isAccountBlocked(meta),
+            phone: email,
+            name,
             config: resolveEffectiveConfig(globalCfg, meta),
             data: dataRaw ? JSON.parse(dataRaw) : null
           });
@@ -374,59 +516,69 @@ export default {
         const token = 'tk_' + crypto.randomUUID().replace(/-/g, '');
         const shareId = 'sh_' + crypto.randomUUID().replace(/-/g, '').slice(0, 10);
         const userObj = { uid, googleSub: sub, email, name, token, shareId, createdAt: Date.now() };
-        await KV.put(userKey, JSON.stringify(userObj));
+        await KV.put(`guser:${sub}`, JSON.stringify(userObj));
         await KV.put(`token:${token}`, uid);
         await KV.put(`share:${shareId}`, uid);
         if (initialData) await KV.put(`data:${uid}`, JSON.stringify(initialData));
-        let meta = await touchUserMeta(uid, { email, name, shareId, provider: 'google', createdAt: Date.now() });
-        if (inviteCode) {
-          const red = await redeemInviteCode(inviteCode, uid);
-          if (red.ok) meta = red.meta;
-        }
-        const globalCfg = await getGlobalConfig();
 
+        let meta;
+        if (inviteCode) {
+          const red = await redeemInviteCode(inviteCode, uid, globalCfg);
+          meta = red.ok ? red.meta : await touchUserMeta(uid, { email, name });
+        } else {
+          meta = await touchUserMeta(uid, { email, name });
+        }
         return jsonRes({
           ok: true,
           isNew: true,
           token,
           shareId,
-          email,
+          phone: email,
           name,
           config: resolveEffectiveConfig(globalCfg, meta),
           data: initialData || null
         });
       } catch (e) {
-        return jsonRes({ ok: false, error: 'خطأ في تسجيل دخول Google' }, 500);
+        return jsonRes({ ok: false, error: 'google_auth_failed' }, 500);
       }
     }
 
     // 5) Sync User Data (GET / POST with Bearer token)
     if (path === '/api/data') {
       const uid = await getAuthUid();
-      if (!uid) return jsonRes({ ok: false, error: 'غير مصرح' }, 401);
-      const meta = await touchUserMeta(uid);
+      if (!uid) return jsonRes({ ok: false, error: 'غير مصرّح' }, 401);
       const globalCfg = await getGlobalConfig();
-      const blocked = isAccountBlocked(meta);
+      let meta = await touchUserMeta(uid);
+      if (meta && meta.status === 'suspended') {
+        return jsonRes({ ok: false, error: isAccountBlocked(meta, globalCfg), config: resolveEffectiveConfig(globalCfg, meta) }, 403);
+      }
 
       if (request.method === 'GET') {
         const dataRaw = await KV.get(`data:${uid}`);
+        const dataObj = dataRaw ? JSON.parse(dataRaw) : null;
+        if (dataObj && Array.isArray(dataObj.meters)) {
+          const synced = syncMeterBilling(meta, dataObj.meters, globalCfg);
+          if (synced.changed) {
+            meta = { ...meta, meterBilling: synced.meterBilling };
+            await KV.put(`meta:${uid}`, JSON.stringify(meta));
+          }
+        }
         return jsonRes({
           ok: true,
-          shareId: meta.shareId || null,
-          blocked,
           config: resolveEffectiveConfig(globalCfg, meta),
-          data: dataRaw ? JSON.parse(dataRaw) : null
+          data: dataObj
         });
       }
       if (request.method === 'POST') {
-        const { data } = await request.json();
+        const rawBody = await request.text();
+        if (rawBody.length > 260000) return jsonRes({ ok: false, error: 'حجم البيانات كبير جداً' }, 413);
+        const { data } = JSON.parse(rawBody);
         let activeMeta = meta;
         if (activeMeta && data && Array.isArray(data.meters)) {
-          const { meterBilling, changed } = syncMeterBilling(activeMeta, data.meters);
+          const { meterBilling, changed } = syncMeterBilling(activeMeta, data.meters, globalCfg);
           if (changed) {
-            // If invite was pre-paid 365 days, apply it only to the FIRST meter
             if (activeMeta.invitePlanDays === 365) {
-              const firstKey = Object.keys(meterBilling)[0];
+              const firstKey = Object.keys(meterBilling).find(k => !meterBilling[k].removed);
               if (firstKey && !meterBilling[firstKey].paid) {
                 meterBilling[firstKey] = {
                   ...meterBilling[firstKey],
@@ -434,14 +586,14 @@ export default {
                   expiresAt: Date.now() + 365 * 86400000
                 };
               }
-              activeMeta = { ...activeMeta, meterBilling, invitePlanDays: TRIAL_DAYS };
+              activeMeta = { ...activeMeta, meterBilling, invitePlanDays: globalCfg.trialDays };
             } else {
               activeMeta = { ...activeMeta, meterBilling };
             }
             await KV.put(`meta:${uid}`, JSON.stringify(activeMeta));
           }
         }
-        const postBlocked = isAccountBlocked(activeMeta);
+        const postBlocked = isAccountBlocked(activeMeta, globalCfg);
         if (postBlocked) return jsonRes({ ok: false, error: postBlocked, config: resolveEffectiveConfig(globalCfg, activeMeta) }, 403);
         await KV.put(`data:${uid}`, JSON.stringify(data));
         return jsonRes({ ok: true, config: resolveEffectiveConfig(globalCfg, activeMeta) });
@@ -461,26 +613,37 @@ export default {
       return jsonRes({ ok: true, meter });
     }
 
-    // 7) AI Meter & Receipt OCR (/api/scan) with per-user daily limit
+    // 7) AI Meter & Receipt OCR (/api/scan) with strict daily limit (auth + IP fallback)
     if (path === '/api/scan' && request.method === 'POST') {
       try {
+        const globalCfg = await getGlobalConfig();
         const uid = await getAuthUid();
+        const day = new Date().toISOString().slice(0, 10);
+
         if (uid) {
           const meta = await getUserMeta(uid);
           if (meta) {
-            const blocked = isAccountBlocked(meta);
+            const blocked = isAccountBlocked(meta, globalCfg);
             if (blocked) return jsonRes({ error: blocked }, 403);
             if (meta.aiScanEnabled === false) return jsonRes({ error: 'ميزة تصوير العداد متوقفة لحسابك.' }, 403);
-            const limit = Number(meta.dailyScanLimit) || 10;
-            const day = new Date().toISOString().slice(0, 10);
+            const limit = Number(meta.dailyScanLimit) >= 0 ? Number(meta.dailyScanLimit) : 10;
             const countKey = `scan:${uid}:${day}`;
             const curCount = Number(await KV.get(countKey)) || 0;
             if (curCount >= limit) return jsonRes({ error: `وصلت للحد اليومي (${limit} صور). حاول غداً.` }, 429);
             await KV.put(countKey, String(curCount + 1), { expirationTtl: 86400 * 2 });
           }
+        } else {
+          // Unauthenticated IP fallback cap (prevents Gemini quota abuse)
+          const ip = request.headers.get('CF-Connecting-IP') || 'anon';
+          const countKey = `scan:ip:${ip}:${day}`;
+          const curCount = Number(await KV.get(countKey)) || 0;
+          if (curCount >= 3) return jsonRes({ error: 'سجّل الدخول لتصوير المزيد من العدادات (حد الزوار 3 صور/يوم).' }, 429);
+          await KV.put(countKey, String(curCount + 1), { expirationTtl: 86400 * 2 });
         }
 
         const { base64, mimeType, mode } = await request.json();
+        if (!base64 || base64.length > 7000000) return jsonRes({ error: 'حجم الصورة غير مناسب' }, 400);
+
         const prompt = mode === 'receipt'
           ? 'Read this Lebanese private generator electricity receipt. Return ONLY valid JSON: {"title":"string","currentMeter":number,"fixedFee":number,"kwhPrice":number}. If kwhPrice is not printed, calculate (billBeforeDiscount - fixedFee) / consumptionKwh rounded to 3 decimals.'
           : 'Read the numeric kWh reading on this electricity meter display (even if rotated vertically like AFDM588-1; ignore the red tenth digit after the whole kWh digits). Return ONLY valid JSON: {"meter":number}. If unreadable return {"meter":null}.';
@@ -510,7 +673,7 @@ export default {
             clearTimeout(timer);
             const data = await res.json();
             const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (text) return new Response(text, { headers: { 'Content-Type': 'application/json', ...cors } });
+            if (text) return new Response(text, { headers: { 'Content-Type': 'application/json', ...cors, ...secHeaders } });
             if (data?.error?.message) lastErr = data.error.message;
           } catch (err) {
             clearTimeout(timer);
@@ -530,11 +693,12 @@ export default {
       const authErr = requireAdmin();
       if (authErr) return authErr;
 
+      const globalCfg = await getGlobalConfig();
+
       if (path === '/api/admin/overview' && request.method === 'GET') {
-        const config = await getGlobalConfig();
         const uids = await getIndex('users:index');
         const users = [];
-        for (const uid of uids.slice(0, 150)) {
+        for (const uid of uids.slice(0, 200)) {
           const meta = await getUserMeta(uid);
           if (!meta) continue;
           const dRaw = await KV.get(`data:${uid}`);
@@ -546,36 +710,42 @@ export default {
               meterCount = metersList.length;
             }
           } catch (e) {}
-          const synced = syncMeterBilling(meta, metersList);
+          const synced = syncMeterBilling(meta, metersList, globalCfg);
           const mMeta = synced.changed ? { ...meta, meterBilling: synced.meterBilling } : meta;
           if (synced.changed) await KV.put(`meta:${uid}`, JSON.stringify(mMeta));
-          const mSum = summarizeMeters(mMeta);
+          const mSum = summarizeMeters(mMeta, globalCfg);
           users.push({
             ...mMeta,
             meterCount,
             meterList: mSum.meters,
             dueMetersCount: mSum.dueCount,
-            dueAmountUsd: mSum.dueUsd
+            dueAmountUsd: mSum.dueUsd,
+            unitPrice: mSum.unitPrice
           });
         }
         const codes = await getIndex('invites:index');
         const invites = [];
-        for (const code of codes.slice(0, 100)) {
+        for (const code of codes.slice(0, 120)) {
           const raw = await KV.get(`invite:${code}`);
           if (raw) invites.push(JSON.parse(raw));
         }
-        return jsonRes({ ok: true, config, users, invites });
+        const payments = await getPayments();
+        return jsonRes({ ok: true, config: globalCfg, users, invites, payments });
       }
 
       if (path === '/api/admin/config' && request.method === 'POST') {
         const body = await request.json();
-        const cur = await getGlobalConfig();
         const next = {
-          showAdBanner: typeof body.showAdBanner === 'boolean' ? body.showAdBanner : cur.showAdBanner,
-          adText: typeof body.adText === 'string' ? body.adText.slice(0, 120) : cur.adText,
-          adWhatsapp: typeof body.adWhatsapp === 'string' ? body.adWhatsapp.slice(0, 180) : cur.adWhatsapp,
-          showSolarInsight: typeof body.showSolarInsight === 'boolean' ? body.showSolarInsight : cur.showSolarInsight,
-          announcement: typeof body.announcement === 'string' ? body.announcement.slice(0, 200) : cur.announcement
+          showAdBanner: typeof body.showAdBanner === 'boolean' ? body.showAdBanner : globalCfg.showAdBanner,
+          adText: typeof body.adText === 'string' ? body.adText.slice(0, 140) : globalCfg.adText,
+          adWhatsapp: typeof body.adWhatsapp === 'string' ? body.adWhatsapp.slice(0, 180) : globalCfg.adWhatsapp,
+          showSolarInsight: typeof body.showSolarInsight === 'boolean' ? body.showSolarInsight : globalCfg.showSolarInsight,
+          announcement: typeof body.announcement === 'string' ? body.announcement.slice(0, 240) : globalCfg.announcement,
+          trialDays: body.trialDays !== undefined ? Math.max(0, Math.min(365, Number(body.trialDays) || 0)) : globalCfg.trialDays,
+          pricePerMeterYear: body.pricePerMeterYear !== undefined ? Math.max(0, Number(body.pricePerMeterYear) || 0) : globalCfg.pricePerMeterYear,
+          whishNumber: typeof body.whishNumber === 'string' ? body.whishNumber.trim().slice(0, 30) : globalCfg.whishNumber,
+          supportWhatsapp: typeof body.supportWhatsapp === 'string' ? body.supportWhatsapp.replace(/\D/g, '').slice(0, 20) : globalCfg.supportWhatsapp,
+          paymentNote: typeof body.paymentNote === 'string' ? body.paymentNote.slice(0, 220) : globalCfg.paymentNote
         };
         await KV.put('config:global', JSON.stringify(next));
         return jsonRes({ ok: true, config: next });
@@ -588,27 +758,76 @@ export default {
         const cur = await getUserMeta(uid);
         if (!cur) return jsonRes({ ok: false, error: 'المستخدم غير موجود' }, 404);
         const patch = {};
+
         if (body.status === 'active' || body.status === 'suspended') patch.status = body.status;
-        if (typeof body.isPro === 'boolean') { patch.isPro = body.isPro; if (body.isPro) { patch.expiresAt = null; patch.isTrial = false; patch.status = 'active'; } }
+        if (typeof body.isPro === 'boolean') {
+          patch.isPro = body.isPro;
+          if (body.isPro) { patch.expiresAt = null; patch.isTrial = false; patch.status = 'active'; }
+        }
         if (body.showAdBanner === null || typeof body.showAdBanner === 'boolean') patch.showAdBanner = body.showAdBanner;
         if (body.showSolarInsight === null || typeof body.showSolarInsight === 'boolean') patch.showSolarInsight = body.showSolarInsight;
         if (typeof body.aiScanEnabled === 'boolean') patch.aiScanEnabled = body.aiScanEnabled;
         if (Number.isFinite(Number(body.dailyScanLimit)) && Number(body.dailyScanLimit) >= 0) patch.dailyScanLimit = Math.round(Number(body.dailyScanLimit));
-        if (typeof body.note === 'string') patch.note = body.note.slice(0, 120);
-        if (body.payMeterId && Number(body.addDays) > 0) {
-          const mb = (cur.meterBilling && typeof cur.meterBilling === 'object') ? { ...cur.meterBilling } : {};
+        if (typeof body.name === 'string') patch.name = body.name.trim().slice(0, 80);
+        if (typeof body.phone === 'string') patch.phone = body.phone.replace(/\D/g, '').slice(0, 20);
+        if (typeof body.note === 'string') patch.note = body.note.slice(0, 160);
+        if (body.customPrice === null || body.customPrice === '') patch.customPrice = null;
+        else if (body.customPrice !== undefined && Number.isFinite(Number(body.customPrice)) && Number(body.customPrice) >= 0) {
+          patch.customPrice = Number(body.customPrice);
+        }
+
+        const mb = (cur.meterBilling && typeof cur.meterBilling === 'object') ? { ...cur.meterBilling } : {};
+        if (body.payMeterId) {
           const mCur = mb[body.payMeterId] || { createdAt: Date.now(), expiresAt: Date.now(), paid: false, title: body.payMeterId };
-          const base = mCur.expiresAt && Number(mCur.expiresAt) > Date.now() ? Number(mCur.expiresAt) : Date.now();
-          mb[body.payMeterId] = { ...mCur, paid: true, expiresAt: base + Number(body.addDays) * 86400000 };
+          if (body.resetMeterTrial) {
+            mb[body.payMeterId] = { ...mCur, paid: false, expiresAt: Date.now() + globalCfg.trialDays * 86400000 };
+          } else if (body.setMeterExpiry) {
+            const ts = Date.parse(body.setMeterExpiry + 'T23:59:59Z');
+            if (!isNaN(ts)) {
+              mb[body.payMeterId] = {
+                ...mCur,
+                expiresAt: ts,
+                paid: typeof body.markPaid === 'boolean' ? body.markPaid : true
+              };
+            }
+          } else if (Number(body.addDays) > 0) {
+            const base = mCur.expiresAt && Number(mCur.expiresAt) > Date.now() ? Number(mCur.expiresAt) : Date.now();
+            const isPaidNow = typeof body.markPaid === 'boolean' ? body.markPaid : true;
+            mb[body.payMeterId] = {
+              ...mCur,
+              paid: isPaidNow,
+              expiresAt: base + Number(body.addDays) * 86400000
+            };
+            if (isPaidNow && body.recordPayment !== false) {
+              const uPrice = (cur.customPrice !== null && cur.customPrice !== undefined && cur.customPrice !== '' && Number.isFinite(Number(cur.customPrice)))
+                ? Math.max(0, Number(cur.customPrice))
+                : globalCfg.pricePerMeterYear;
+              const amt = body.amountUsd !== undefined ? Number(body.amountUsd) : uPrice;
+              if (amt > 0) {
+                await logPayment({
+                  uid,
+                  name: cur.name || '',
+                  phone: cur.phone || '',
+                  meterId: body.payMeterId,
+                  meterTitle: mCur.title || body.payMeterId,
+                  amountUsd: amt,
+                  days: Number(body.addDays),
+                  method: body.method || 'whish',
+                  note: body.paymentNote || ''
+                });
+              }
+            }
+          } else if (typeof body.markPaid === 'boolean') {
+            mb[body.payMeterId] = { ...mCur, paid: body.markPaid };
+          }
           patch.meterBilling = mb;
           patch.isTrial = false;
         } else if (body.clearExpiry) {
           patch.expiresAt = null;
           patch.isTrial = false;
         } else if (Number(body.addDays) > 0) {
-          // Extend all meters by addDays
-          const mb = (cur.meterBilling && typeof cur.meterBilling === 'object') ? { ...cur.meterBilling } : {};
           for (const k of Object.keys(mb)) {
+            if (mb[k].removed) continue;
             const mCur = mb[k];
             const base = mCur.expiresAt && Number(mCur.expiresAt) > Date.now() ? Number(mCur.expiresAt) : Date.now();
             mb[k] = { ...mCur, paid: true, expiresAt: base + Number(body.addDays) * 86400000 };
@@ -616,6 +835,7 @@ export default {
           patch.meterBilling = mb;
           patch.isTrial = false;
         }
+
         const updated = { ...cur, ...patch };
         await KV.put(`meta:${uid}`, JSON.stringify(updated));
         return jsonRes({ ok: true, user: updated });
@@ -627,15 +847,14 @@ export default {
         let code = '';
         for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
         const validHours = Math.max(1, Math.min(720, Number(body.validHours) || 24));
-        const planDays = body.planDays !== undefined ? Math.max(0, Math.min(3650, Number(body.planDays))) : TRIAL_DAYS;
+        const planDays = body.planDays !== undefined ? Math.max(0, Math.min(3650, Number(body.planDays))) : globalCfg.trialDays;
         const rawPhone = String(body.phone || '').replace(/\D/g, '');
         const cleanName = String(body.name || body.note || '').trim().slice(0, 80);
         const inv = {
           code,
           name: cleanName,
           phone: rawPhone,
-          note: cleanName,
-          validHours,
+          note: String(body.note || cleanName || '').slice(0, 120),
           planDays,
           createdAt: Date.now(),
           expiresAt: Date.now() + validHours * 3600000,
@@ -646,6 +865,32 @@ export default {
         await KV.put(`invite:${code}`, JSON.stringify(inv));
         await addToIndex('invites:index', code);
         return jsonRes({ ok: true, invite: inv });
+      }
+
+      if (path === '/api/admin/payment' && request.method === 'POST') {
+        const body = await request.json();
+        const uid = String(body.uid || '').trim();
+        const meta = uid ? await getUserMeta(uid) : null;
+        const rec = await logPayment({
+          uid,
+          name: body.name || (meta && meta.name) || '',
+          phone: body.phone || (meta && meta.phone) || '',
+          meterId: body.meterId || '',
+          meterTitle: body.meterTitle || 'دفعة يدوية',
+          amountUsd: Number(body.amountUsd) || 0,
+          days: Number(body.days) || 365,
+          method: body.method || 'whish',
+          note: body.note || ''
+        });
+        return jsonRes({ ok: true, payment: rec });
+      }
+
+      if (path === '/api/admin/payment/delete' && request.method === 'POST') {
+        const { id } = await request.json();
+        const arr = await getPayments();
+        const next = arr.filter(p => p.id !== String(id || ''));
+        await KV.put('payments:log', JSON.stringify(next));
+        return jsonRes({ ok: true });
       }
 
       if (path === '/api/admin/invite/revoke' && request.method === 'POST') {
@@ -660,6 +905,6 @@ export default {
       }
     }
 
-    return new Response('Kahraba Worker OK', { headers: cors });
+    return jsonRes({ ok: false, error: 'Not Found' }, 404);
   }
 };

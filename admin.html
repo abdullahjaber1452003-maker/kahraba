@@ -46,12 +46,13 @@
           <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center text-xl font-black shrink-0">⚡</div>
           <div>
             <div class="font-black text-sm">عداد الاشتراك</div>
-            <div class="text-[11px] text-slate-400">لوحة الإدارة • v6</div>
+            <div class="text-[11px] text-slate-400">لوحة الإدارة • v7</div>
           </div>
         </div>
         <nav class="space-y-1.5">
           <button data-tab="overview" class="side-btn active w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-bold text-slate-300 hover:bg-slate-900 transition"><span>📊</span><span>نظرة عامة</span></button>
           <button data-tab="users" class="side-btn w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-bold text-slate-300 hover:bg-slate-900 transition"><span>👥</span><span>المستخدمون</span></button>
+          <button data-tab="payments" class="side-btn w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-bold text-slate-300 hover:bg-slate-900 transition"><span>💵</span><span>المدفوعات</span></button>
           <button data-tab="invites" class="side-btn w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-bold text-slate-300 hover:bg-slate-900 transition"><span>📲</span><span>روابط الواتساب</span></button>
           <button data-tab="settings" class="side-btn w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-bold text-slate-300 hover:bg-slate-900 transition"><span>⚙️</span><span>الدفع والإعلان</span></button>
         </nav>
@@ -123,10 +124,25 @@
             </div>
           </div>
 
+          <div class="grid grid-cols-3 gap-3">
+            <div class="bg-emerald-50 border border-emerald-200 rounded-3xl p-4">
+              <div class="text-[11px] font-bold text-emerald-800">مدخول هالشهر</div>
+              <div id="revMonth" class="text-xl lg:text-2xl font-black text-emerald-900 num mt-0.5">$0</div>
+            </div>
+            <div class="bg-blue-50 border border-blue-200 rounded-3xl p-4">
+              <div class="text-[11px] font-bold text-blue-800">مدخول هالسنة</div>
+              <div id="revYear" class="text-xl lg:text-2xl font-black text-blue-900 num mt-0.5">$0</div>
+            </div>
+            <div class="bg-slate-900 text-white rounded-3xl p-4">
+              <div class="text-[11px] font-bold text-slate-300">إجمالي المقبوض</div>
+              <div id="revTotal" class="text-xl lg:text-2xl font-black num mt-0.5">$0</div>
+            </div>
+          </div>
+
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div class="bg-white rounded-3xl border border-slate-200 p-5 space-y-3 shadow-xs">
               <div class="flex items-center justify-between">
-                <h3 class="font-black text-sm">⚠️ عدادات بحاجة لدفع</h3>
+                <h3 class="font-black text-sm">⚠️ تنتهي خلال 5 أيام أو منتهية</h3>
                 <button data-goto="users" data-filter="due" class="goto-btn text-xs font-bold text-blue-700 hover:underline">عرض الكل ←</button>
               </div>
               <div id="dueSummaryList" class="space-y-2 text-xs text-slate-600">لا يوجد مستحقات حالياً.</div>
@@ -160,6 +176,29 @@
             </div>
           </div>
           <div id="usersList" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
+        </section>
+
+        <!-- TAB: PAYMENTS -->
+        <section id="tab-payments" class="hidden space-y-4">
+          <div class="bg-white rounded-3xl border border-slate-200 p-5 space-y-4 shadow-xs">
+            <div>
+              <h3 class="font-black text-base">💵 تسجيل دفعة جديدة يدوياً</h3>
+              <p class="text-xs text-slate-500 mt-0.5">الدفعات من زر <b>✓ $1 سنة</b> تتسجل تلقائياً هون، وفيك تسجّل أي دفعة يدوية كمان.</p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <input id="payName" type="text" placeholder="اسم الزبون" class="px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold" />
+              <input id="payPhone" type="tel" placeholder="الرقم (لواتساب)" class="px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold num" />
+              <input id="payMeter" type="text" placeholder="اسم العداد" class="px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold" />
+              <input id="payAmount" type="number" step="0.25" value="1" placeholder="المبلغ $" class="px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-black num" />
+              <select id="payMethod" class="px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold">
+                <option value="whish" selected>Whish Money</option>
+                <option value="cash">نقدي</option>
+                <option value="manual">يدوي</option>
+              </select>
+            </div>
+            <button id="addPayBtn" class="px-6 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm">+ تسجيل الدفعة</button>
+          </div>
+          <div id="paymentsList" class="space-y-2.5"></div>
         </section>
 
         <!-- TAB: INVITES -->
@@ -275,11 +314,12 @@
     </div>
 
     <!-- Mobile Bottom Navigation -->
-    <nav class="lg:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 z-30 grid grid-cols-4 px-2 py-1.5 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
+    <nav class="lg:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 z-30 grid grid-cols-5 px-1 py-1.5 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
       <button data-tab="overview" class="tab-btn active flex flex-col items-center gap-0.5 py-2 rounded-2xl text-[10px] font-black text-slate-600"><span class="text-base">📊</span><span>نظرة</span></button>
       <button data-tab="users" class="tab-btn flex flex-col items-center gap-0.5 py-2 rounded-2xl text-[10px] font-black text-slate-600"><span class="text-base">👥</span><span>الزبائن</span></button>
+      <button data-tab="payments" class="tab-btn flex flex-col items-center gap-0.5 py-2 rounded-2xl text-[10px] font-black text-slate-600"><span class="text-base">💵</span><span>الدفع</span></button>
       <button data-tab="invites" class="tab-btn flex flex-col items-center gap-0.5 py-2 rounded-2xl text-[10px] font-black text-slate-600"><span class="text-base">📲</span><span>الروابط</span></button>
-      <button data-tab="settings" class="tab-btn flex flex-col items-center gap-0.5 py-2 rounded-2xl text-[10px] font-black text-slate-600"><span class="text-base">⚙️</span><span>الإعدادات</span></button>
+      <button data-tab="settings" class="tab-btn flex flex-col items-center gap-0.5 py-2 rounded-2xl text-[10px] font-black text-slate-600"><span class="text-base">⚙️</span><span>إعدادات</span></button>
     </nav>
   </div>
 
@@ -325,7 +365,7 @@
     const API_URL = 'https://kahrabakv.abdullahjaber1452003.workers.dev';
     const APP_URL = location.origin + location.pathname.replace(/admin\.html.*$/, '');
     let adminKey = sessionStorage.getItem('kahraba_admin_key') || '';
-    let state = { config: {}, users: [], invites: [] };
+    let state = { config: {}, users: [], invites: [], payments: [] };
     let userFilter = 'all';
     let editingUid = null;
 
@@ -352,12 +392,13 @@
     const TAB_META = {
       overview: ['نظرة عامة', 'إدارة المشتركين، المهلات، أسعار العدادات، والروابط'],
       users: ['المستخدمون', 'تحكم كامل بكل حساب، سعر خاص، مهلة مخصصة، وتواريخ انتهاء'],
+      payments: ['سجل المدفوعات', 'متابعة المداخيل، الوصلات الجاهزة على واتساب، والتسجيل اليدوي'],
       invites: ['روابط الواتساب', 'إنشاء روابط تفعيل لمرة واحدة وإرسالها مباشرة للزبون'],
       settings: ['الدفع والإعلان', 'تحكم بالسعر العام، أيام المهلة، رقم Whish، والبانر الإعلاني']
     };
 
     const switchTab = (name) => {
-      ['overview','users','invites','settings'].forEach(t => {
+      ['overview','users','payments','invites','settings'].forEach(t => {
         document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
       });
       document.querySelectorAll('.tab-btn, .side-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
@@ -410,6 +451,23 @@
       const whish = c.whishNumber || '79117048';
       const dueMeters = (u.meterList || []).filter(m => m.expired).map(m => m.title).join('، ');
       const msg = `أهلاً ${u.name || ''} ⚡\nتذكير لطيف من *عداد الاشتراك*:\n${u.dueAmountUsd > 0 ? `انتهت المهلة المجانية لـ: ${dueMeters || u.dueMetersCount + ' عداد'}.\nالمستحق لتجديد سنة كاملة: *$${u.dueAmountUsd}*` : 'اشتراكك الحالي فعّال.'}\nالدفع عبر Whish Money على الرقم: *${whish}*`;
+      return p ? `https://wa.me/${p}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    };
+
+    const buildWaReceiptUrl = (pay) => {
+      const p = toWaPhone(pay.phone);
+      const mLabel = pay.method === 'cash' ? 'نقدي' : pay.method === 'manual' ? 'يدوي' : 'Whish Money';
+      const msg = `✅ *وصل دفع — عداد الاشتراك*\nالاسم: ${pay.name || 'زبوننا الكريم'}\nالعداد: ${pay.meterTitle || 'عداد'}\nالمبلغ: *$${pay.amountUsd}* (${mLabel})\nالمدة: ${pay.days || 365} يوم\nالتاريخ: ${fmtDate(pay.createdAt)}\nرقم الوصل: ${pay.id}\nشكراً لاشتراكك ⚡`;
+      return p ? `https://wa.me/${p}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    };
+
+    const buildWaExpiringUrl = (u, m) => {
+      const p = toWaPhone(u.phone);
+      const whish = (state.config && state.config.whishNumber) || '79117048';
+      const statusTxt = m.expired
+        ? `انتهت المهلة المجانية لعداد *${m.title}*.`
+        : `بقي *${m.daysLeft} يوم* على انتهاء المهلة المجانية لعداد *${m.title}*.`;
+      const msg = `أهلاً ${u.name || ''} ⚡\nتذكير لطيف من *عداد الاشتراك*:\n${statusTxt}\nللتجديد لسنة كاملة فقط *$${m.priceUsd}* عبر Whish Money على الرقم: *${whish}*`;
       return p ? `https://wa.me/${p}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
     };
 
@@ -513,10 +571,45 @@
       document.getElementById('kpiInvites').textContent = activeInv;
       document.getElementById('kpiUsedInv').textContent = `${usedInv} تم استخدامه`;
 
-      const dueUsers = users.filter(u => !u.isPro && u.dueMetersCount > 0);
-      document.getElementById('dueSummaryList').innerHTML = dueUsers.length
-        ? dueUsers.slice(0, 5).map(u => `<div class="flex items-center justify-between bg-rose-50/70 border border-rose-200 rounded-2xl px-3 py-2"><div><b>${esc(u.name || u.phone || u.uid)}</b> • ${u.dueMetersCount} عداد منتهي</div><b class="text-rose-700 num">$${u.dueAmountUsd}</b></div>`).join('')
-        : '<div class="text-emerald-700 font-bold py-2">✓ ما في أي عداد مستحق حالياً.</div>';
+      const payments = state.payments || [];
+      const nowD = new Date();
+      const curY = nowD.getFullYear(), curM = nowD.getMonth();
+      const revTotal = Math.round(payments.reduce((s, p) => s + (Number(p.amountUsd) || 0), 0) * 100) / 100;
+      const revYear = Math.round(payments.filter(p => new Date(Number(p.createdAt)).getFullYear() === curY).reduce((s, p) => s + (Number(p.amountUsd) || 0), 0) * 100) / 100;
+      const revMonth = Math.round(payments.filter(p => { const d = new Date(Number(p.createdAt)); return d.getFullYear() === curY && d.getMonth() === curM; }).reduce((s, p) => s + (Number(p.amountUsd) || 0), 0) * 100) / 100;
+      document.getElementById('revMonth').textContent = `$${revMonth}`;
+      document.getElementById('revYear').textContent = `$${revYear}`;
+      document.getElementById('revTotal').textContent = `$${revTotal}`;
+
+      const expRows = [];
+      users.filter(u => !u.isPro).forEach(u => {
+        (u.meterList || []).forEach(m => {
+          if (m.expired || m.daysLeft <= 5) expRows.push({ u, m });
+        });
+      });
+      expRows.sort((x, y) => x.m.daysLeft - y.m.daysLeft);
+      document.getElementById('dueSummaryList').innerHTML = expRows.length
+        ? expRows.slice(0, 8).map(({ u, m }) => `<div class="flex items-center justify-between gap-2 ${m.expired ? 'bg-rose-50/80 border-rose-200' : 'bg-amber-50/80 border-amber-200'} border rounded-2xl px-3 py-2">
+            <div class="min-w-0 truncate"><b>${esc(u.name || u.phone || u.uid)}</b> • ${esc(m.title)} <span class="${m.expired ? 'text-rose-700' : 'text-amber-800'} font-black">(${m.expired ? 'منتهي' : 'بقي ' + m.daysLeft + ' ي'})</span></div>
+            <a href="${buildWaExpiringUrl(u, m)}" target="_blank" rel="noopener" class="shrink-0 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-black">تذكير 📲</a>
+          </div>`).join('')
+        : '<div class="text-emerald-700 font-bold py-2">✓ كل العدادات فعّالة وبأمان.</div>';
+
+      const pEl = document.getElementById('paymentsList');
+      pEl.innerHTML = payments.length ? payments.map(pay => {
+        const mLabel = pay.method === 'cash' ? 'نقدي' : pay.method === 'manual' ? 'يدوي' : 'Whish';
+        return `<div class="bg-white rounded-3xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+          <div class="min-w-0">
+            <div class="font-black text-sm">${esc(pay.name || pay.phone || 'زبون')} • <span class="text-slate-600">${esc(pay.meterTitle || 'عداد')}</span></div>
+            <div class="text-xs text-slate-500 mt-0.5"><span class="num">${fmtDate(pay.createdAt)}</span> • ${mLabel} • ${pay.days || 365} يوم • <span class="num">${esc(pay.id)}</span></div>
+          </div>
+          <div class="flex items-center gap-2">
+            <b class="text-emerald-700 font-black text-base num">$${pay.amountUsd}</b>
+            <a href="${buildWaReceiptUrl(pay)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-black">وصل 📲</a>
+            <button data-delpay="${esc(pay.id)}" class="delPayBtn px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold">حذف</button>
+          </div>
+        </div>`;
+      }).join('') : '<div class="bg-white rounded-3xl p-8 text-center text-sm text-slate-500 border border-slate-200">لا يوجد مدفوعات مسجّلة بعد.</div>';
 
       renderUsers();
 
@@ -658,6 +751,24 @@
       } catch (e) { toast(e.message); }
     };
 
+    document.getElementById('addPayBtn').onclick = async () => {
+      try {
+        await api('/api/admin/payment', 'POST', {
+          name: document.getElementById('payName').value.trim(),
+          phone: document.getElementById('payPhone').value.trim(),
+          meterTitle: document.getElementById('payMeter').value.trim() || 'دفعة يدوية',
+          amountUsd: Number(document.getElementById('payAmount').value) || 1,
+          method: document.getElementById('payMethod').value,
+          days: 365
+        });
+        document.getElementById('payName').value = '';
+        document.getElementById('payPhone').value = '';
+        document.getElementById('payMeter').value = '';
+        toast('تم تسجيل الدفعة ✓');
+        loadAll();
+      } catch (e) { toast(e.message); }
+    };
+
     document.getElementById('invCopyBtn').onclick = () => {
       navigator.clipboard.writeText(document.getElementById('invResultLink').value).catch(() => {});
       toast('تم نسخ الرابط ✓');
@@ -719,6 +830,10 @@
       const cbtn = e.target.closest('.copyBtn');
       if (cbtn) { navigator.clipboard.writeText(cbtn.dataset.copy).catch(() => {}); toast('تم نسخ الرابط ✓'); }
       const rbtn = e.target.closest('.revBtn');
+      const dpbtn = e.target.closest('.delPayBtn');
+      if (dpbtn) {
+        try { await api('/api/admin/payment/delete', 'POST', { id: dpbtn.dataset.delpay }); toast('تم حذف الدفعة'); loadAll(); } catch (err) { toast(err.message); }
+      }
       if (rbtn) {
         try { await api('/api/admin/invite/revoke', 'POST', { code: rbtn.dataset.revoke }); toast('تم إلغاء الرابط'); loadAll(); } catch (err) { toast(err.message); }
       }
