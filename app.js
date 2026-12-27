@@ -616,20 +616,9 @@
       if (!json.ok) { showToast(json.error || 'خطأ في الدخول', 'error'); }
       else {
         const usedInv = !!pendingInvite;
-        const usedInv = !!pendingInvite;
         setPendingInvite(null);
         if (json.config) applyRemoteConfig(json.config);
         saveAuth({ token: json.token, shareId: json.shareId, phone });
-        if (usedInv) {
-          const mainUrl = window.location.origin + window.location.pathname;
-          try { history.replaceState({}, '', mainUrl); } catch (e) {}
-          setTimeout(() => openModal({
-            title: 'تم تفعيل حسابك بنجاح 🎉',
-            bodyHtml: `<p class="mb-2 font-bold text-emerald-700 dark:text-emerald-400">رابط التفعيل أصبح منتهي الصلاحية الآن ولا يعمل مرة أخرى.</p><p class="text-xs text-slate-600 dark:text-slate-300 mb-3">احفظ رابط الموقع الرئيسي عندك (أو أضفه للشاشة الرئيسية) حتى تفتح حسابك دائماً:</p><div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs num break-all font-bold">${esc(mainUrl)}</div><p class="text-[11px] text-slate-500 mt-2">لديك 3 أيام تجربة مجانية، وبعدها اشتراك سنة واحدة ($12 لكل عداد) عبر Whish Money على الرقم 79117048.</p>`,
-            confirmLabel: 'نسخ رابط الموقع', hideCancel: true,
-            onConfirm: () => copyText(mainUrl, 'تم نسخ رابط الموقع الرئيسي ✓')
-          }), 300);
-        }
         if (usedInv) {
           const mainUrl = window.location.origin + window.location.pathname;
           try { history.replaceState({}, '', mainUrl); } catch (e) {}
