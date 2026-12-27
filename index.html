@@ -31,12 +31,30 @@
     .bnav-inactive { color: #64748b; }
     .dark .bnav-inactive { color: #94a3b8; }
   </style>
-  <link rel="manifest" href="./manifest.json" />
-  <meta name="theme-color" content="#0e448a" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-title" content="عداد الاشتراك" />
+
+  <style id="v8PrintStyle">
+    #printReportArea { display: none; }
+    @media print {
+      body * { visibility: hidden !important; }
+      #printReportArea, #printReportArea * { visibility: visible !important; }
+      #printReportArea {
+        display: block !important;
+        position: fixed !important;
+        inset: 0 !important;
+        background: #ffffff !important;
+        color: #0f172a !important;
+        padding: 28px !important;
+        font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif !important;
+        direction: rtl !important;
+        z-index: 99999 !important;
+      }
+      @page { size: A4 portrait; margin: 12mm; }
+    }
+  </style>
 </head>
 <body class="min-h-screen pb-28 bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
+<div id="printReportArea"></div>
+
 
   <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden items-center gap-2 px-4 py-3 rounded-2xl shadow-xl text-sm font-bold text-white bg-slate-900 max-w-[92vw]">
     <span id="toastIcon"></span><span id="toastText"></span>
@@ -293,6 +311,20 @@
         <span class="text-base shrink-0">⚡</span>
         <span id="smartAlertText" class="font-bold text-rose-800 dark:text-rose-200 leading-relaxed"></span>
       </div>
+      <div id="budgetPlanCard" class="hidden rounded-3xl border border-amber-300 dark:border-amber-700/70 bg-gradient-to-l from-amber-50 to-white dark:from-amber-950/35 dark:to-slate-900 p-4 space-y-3 shadow-xs">
+        <div class="flex items-start justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span id="budgetPlanIcon" class="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0 text-sm">⚡</span>
+            <div>
+              <h4 id="budgetPlanTitle" class="text-xs sm:text-sm font-extrabold text-amber-950 dark:text-amber-100">خطة حماية سقف الميزانية</h4>
+              <p id="budgetPlanSub" class="text-[11px] text-amber-800 dark:text-amber-300/90 mt-0.5 leading-relaxed"></p>
+            </div>
+          </div>
+          <span id="budgetPlanBadge" class="px-2.5 py-1 rounded-full text-[10px] font-black bg-amber-500/20 text-amber-800 dark:text-amber-200 shrink-0 num"></span>
+        </div>
+        <div id="budgetPlanTargetRow" class="grid grid-cols-2 gap-2 text-[11px]"></div>
+        <div id="budgetPlanTips" class="space-y-1.5 text-[11px]"></div>
+      </div>
 
       <!-- TAB 1: HOME (BENTO GRID + DAILY READINGS) -->
       <section id="tab-daily" class="space-y-4">
@@ -364,6 +396,79 @@
 
       <!-- TAB 2: ANALYTICS & SAVINGS -->
       <section id="tab-analytics" class="hidden space-y-4">
+        <!-- v8: 6-Month Consumption & Cost Chart -->
+        <div id="sixMonthChartBox" class="bg-white dark:bg-slate-900 rounded-3xl shadow-xs border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-extrabold text-slate-900 dark:text-white">آخر 6 أشهر: الكلفة ($) والاستهلاك (ك.و)</h3>
+              <p id="sixMonthHint" class="text-[11px] text-slate-500 dark:text-slate-400">مقارنة مزدوجة تساعدك تشوف تطوّر الفاتورة شهراً بعد شهر</p>
+            </div>
+          </div>
+          <div class="relative h-56 w-full"><canvas id="sixMonthChart"></canvas></div>
+          <div id="sixMonthStats" class="grid grid-cols-3 gap-2 pt-1 text-center">
+            <div class="rounded-2xl bg-slate-50 dark:bg-slate-800/70 p-2.5">
+              <div class="text-[10px] text-slate-500 dark:text-slate-400 font-bold">متوسط 6 أشهر</div>
+              <div id="sixAvgUsd" class="text-xs sm:text-sm font-black text-blue-800 dark:text-sky-400 num mt-0.5">$0.00</div>
+            </div>
+            <div class="rounded-2xl bg-slate-50 dark:bg-slate-800/70 p-2.5">
+              <div class="text-[10px] text-slate-500 dark:text-slate-400 font-bold">أعلى شهر</div>
+              <div id="sixMaxUsd" class="text-xs sm:text-sm font-black text-rose-600 dark:text-rose-400 num mt-0.5">—</div>
+            </div>
+            <div class="rounded-2xl bg-slate-50 dark:bg-slate-800/70 p-2.5">
+              <div class="text-[10px] text-slate-500 dark:text-slate-400 font-bold">أقل شهر</div>
+              <div id="sixMinUsd" class="text-xs sm:text-sm font-black text-emerald-700 dark:text-emerald-400 num mt-0.5">—</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- v8: Smart End-of-Month Bill Projection -->
+        <div id="projectionCard" class="bg-gradient-to-l from-sky-50 to-white dark:from-sky-950/35 dark:to-slate-900 border border-sky-200 dark:border-sky-800/60 rounded-3xl p-4 space-y-3 shadow-xs">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-extrabold text-sky-950 dark:text-sky-100">توقّع فاتورة آخر الشهر</h3>
+              <p id="projMetaText" class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">مبني على معدّلك اليومي الحالي</p>
+            </div>
+            <span id="projConfidence" class="px-2.5 py-1 rounded-full text-[10px] font-black bg-sky-500/15 text-sky-800 dark:text-sky-300 shrink-0">مبدئي</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div class="rounded-2xl bg-white/80 dark:bg-slate-900/70 border border-sky-100 dark:border-sky-900/60 p-3">
+              <div class="text-[10px] text-slate-500 font-bold">المبلغ المتوقّع</div>
+              <div id="projTotalUsd" class="text-lg sm:text-xl font-black text-blue-800 dark:text-sky-400 num mt-0.5">$0.00</div>
+              <div id="projTotalLbp" class="text-[10px] text-slate-500 num mt-0.5">0 ل.ل</div>
+            </div>
+            <div class="rounded-2xl bg-white/80 dark:bg-slate-900/70 border border-sky-100 dark:border-sky-900/60 p-3">
+              <div class="text-[10px] text-slate-500 font-bold">الاستهلاك المتوقّع</div>
+              <div id="projTotalKwh" class="text-lg sm:text-xl font-black text-slate-900 dark:text-white num mt-0.5">0 ك.و</div>
+              <div id="projDailyAvg" class="text-[10px] text-slate-500 num mt-0.5">0 ك.و/يوم</div>
+            </div>
+          </div>
+          <div id="projComparisons" class="space-y-1 text-[11px] font-bold"></div>
+        </div>
+
+        <!-- v8: Monthly Report Export -->
+        <div id="reportExportCard" class="bg-white dark:bg-slate-900 rounded-3xl shadow-xs border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-extrabold text-slate-900 dark:text-white">تصدير تقرير الشهر الحالي</h3>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">شارك تفاصيل القراءات والكلفة مع صاحب المولّد أو العائلة</p>
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" id="exportReportPngBtn" class="flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-2xl bg-blue-700 hover:bg-blue-800 text-white text-[11px] font-extrabold transition">
+              <i data-lucide="image" class="w-4 h-4"></i>
+              <span>صورة PNG</span>
+            </button>
+            <button type="button" id="exportReportPdfBtn" class="flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-2xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 text-white text-[11px] font-extrabold transition">
+              <i data-lucide="printer" class="w-4 h-4"></i>
+              <span>طباعة / PDF</span>
+            </button>
+            <button type="button" id="shareReportWaBtn" class="flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold transition">
+              <i data-lucide="message-circle" class="w-4 h-4"></i>
+              <span>واتساب</span>
+            </button>
+          </div>
+        </div>
+
         <div id="ministryBanner" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 flex flex-wrap items-center justify-between gap-2 text-xs shadow-xs">
           <div class="flex items-center gap-2"><i data-lucide="scale" class="w-4 h-4 text-blue-700 dark:text-sky-400 shrink-0"></i><span id="ministryText" class="font-bold text-slate-700 dark:text-slate-200">مقارنة بتسعيرة وزارة الطاقة...</span></div>
           <span class="text-[11px] font-bold text-slate-500 dark:text-slate-400 num">الكيلو: <b id="badgeRate" class="text-slate-900 dark:text-white">$0.65</b> | ثابت: <b id="badgeFee" class="text-slate-900 dark:text-white">$6.00</b></span>
@@ -395,7 +500,7 @@
       <!-- TAB 2: ARCHIVE & MONTH COMPARISON -->
       <section id="tab-archive" class="hidden space-y-4">
         <div id="archiveChartBox" class="hidden bg-white dark:bg-slate-900 rounded-2xl shadow-xs border border-slate-200 dark:border-slate-800 p-4">
-          <h3 class="text-sm font-extrabold mb-3">مقارنة فواتير الأشهر ($)</h3>
+          <h3 class="text-sm font-extrabold mb-3">مقارنة فواتير آخر 6 أشهر ($)</h3>
           <div class="relative h-52 w-full"><canvas id="archiveChart"></canvas></div>
         </div>
         <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-xs border border-slate-200 dark:border-slate-800 p-5 space-y-3">
@@ -446,6 +551,6 @@
     </nav>
   </div>
 
-  <script src="./app.js?v=20261227c"></script>
+  <script src="./app.js?v=20261227d"></script>
 </body>
 </html>

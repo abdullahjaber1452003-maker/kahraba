@@ -11,6 +11,7 @@
   let authSession = null;
   let chart = null;
   let archChart = null;
+  let sixMonthChart = null;
   let modalCb = null;
 
   function encodeB64(str) {
@@ -196,6 +197,7 @@
     ['authView', 'setupView', 'mainApp', 'sharedView'].forEach(id => {
       document.getElementById(id).classList.toggle('hidden', id !== name + 'View' && id !== name);
     });
+    try { renderPhase2(m, s, sum, archList); } catch (e) { console.warn('phase2 render err', e); }
     if (window.lucide) window.lucide.createIcons();
   }
 
@@ -578,6 +580,10 @@
                 <button type="button" data-toggle-paid="${idx}" class="toggle-paid-btn mt-1 px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${isPaid ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300' : 'bg-amber-400 text-slate-950'}">
                   ${isPaid ? 'مدفوع ✓' : 'اضغط: تم الدفع'}
                 </button>
+                <div class="flex items-center justify-end gap-1 mt-1.5">
+                  <button type="button" data-arch-png="${idx}" class="arch-export-btn px-2 py-1 rounded-lg text-[10px] font-bold bg-blue-50 dark:bg-sky-950/60 text-blue-800 dark:text-sky-300 hover:bg-blue-100">صورة</button>
+                  <button type="button" data-arch-wa="${idx}" class="arch-export-btn px-2 py-1 rounded-lg text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100">واتساب</button>
+                </div>
               </div>
             </div>
           </div>`;
@@ -585,7 +591,7 @@
 
       try {
         const isDark = document.documentElement.classList.contains('dark');
-        const chartItems = [...archList].reverse();
+        const chartItems = [...archList].slice(0, 5).reverse();
         if (sum.rows.length) chartItems.push({ monthLabel: s.monthLabel + ' (حالي)', totalUsd: sum.totalUsd });
         if (archChart) archChart.destroy();
         archChart = new Chart(document.getElementById('archiveChart').getContext('2d'), {
@@ -613,6 +619,7 @@
         });
       } catch (e) {}
     }
+    try { renderPhase2(m, s, sum, archList); } catch (e) { console.warn('phase2 render err', e); }
     if (window.lucide) window.lucide.createIcons();
   }
 
@@ -1093,4 +1100,502 @@
       } catch (e) {}
     })();
   }
+  // ===================== v8 PHASE 2: 6-MONTH CHARTS, PROJECTION, BUDGET PLAN, REPORT EXPORT =====================
+  function buildSixMonthSeries(s, sum, archList) {
+    const past = [...(archList || [])].slice(0, 5).reverse().map(a => ({
+      label: a.monthLabel || 'شهر',
+      usd: Number(Number(a.totalUsd || 0).toFixed(2)),
+      kwh: Number(Number(a.totalKwh || 0).toFixed(1)),
+      isCurrent: false
+    }));
+    const curLabel = (s.monthLabel || 'الحالي') + ' *';
+    past.push({
+      label: curLabel,
+      usd: Number(Number(sum.totalUsd || 0).toFixed(2)),
+      kwh: Number(Number(sum.totalKwh || 0).toFixed(1)),
+      isCurrent: true
+    });
+    return past.slice(-6);
+  }
+
+  function renderBudgetPlan(m, s, sum) {
+    const card = document.getElementById('budgetPlanCard');
+    if (!card) return;
+    const budget = Number(s.budgetUsd) || 0;
+    if (budget <= 0) { card.classList.add('hidden'); return; }
+
+    const now = new Date();
+    const dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    const remDays = Math.max(1, dim - now.getDate() + 1);
+    const rate = Math.max(0.01, Number(s.kwhPrice) || 0.65);
+    const pct = Math.round((sum.totalUsd / budget) * 100);
+    const overNow = sum.totalUsd - budget;
+    const overProj = sum.fUsd - budget;
+    const shouldShow = pct >= 75 || (sum.rows.length >= 2 && overProj > 0.5);
+    if (!shouldShow) { card.classList.add('hidden'); return; }
+
+    card.classList.remove('hidden');
+    const isDanger = overNow >= 0 || overProj > budget * 0.1;
+    card.className = isDanger
+      ? 'rounded-3xl border border-rose-300 dark:border-rose-700/70 bg-gradient-to-l from-rose-50 to-white dark:from-rose-950/35 dark:to-slate-900 p-4 space-y-3 shadow-xs'
+      : 'rounded-3xl border border-amber-300 dark:border-amber-700/70 bg-gradient-to-l from-amber-50 to-white dark:from-amber-950/35 dark:to-slate-900 p-4 space-y-3 shadow-xs';
+
+    const titleEl = document.getElementById('budgetPlanTitle');
+    const subEl = document.getElementById('budgetPlanSub');
+    const badgeEl = document.getElementById('budgetPlanBadge');
+    const targetRow = document.getElementById('budgetPlanTargetRow');
+    const tipsEl = document.getElementById('budgetPlanTips');
+    const iconEl = document.getElementById('budgetPlanIcon');
+
+    iconEl.textContent = isDanger ? '🚨' : '⚠️';
+    badgeEl.textContent = `${pct}% من السقف`;
+    badgeEl.className = `px-2.5 py-1 rounded-full text-[10px] font-black shrink-0 num ${isDanger ? 'bg-rose-500/20 text-rose-800 dark:text-rose-200' : 'bg-amber-500/20 text-amber-800 dark:text-amber-200'}`;
+
+    if (overNow >= 0) {
+      titleEl.textContent = 'تجاوزت سقف الميزانية الشهري';
+      subEl.innerHTML = `المصروف الحالي أعلى من سقفك (<b class="num">${fmtUsd(budget)}</b>) بمبلغ <b class="num">${fmtUsd(overNow)}</b> — خفّف الأحمال الثقيلة باقي الشهر لتقلّل الزيادة.`;
+    } else if (overProj > 0.5) {
+      titleEl.textContent = 'تنبيه: متوقّع تتجاوز سقف الميزانية';
+      subEl.innerHTML = `إذا كملت على معدلك الحالي رح توصل تقريباً <b class="num">${fmtUsd(sum.fUsd)}</b> (أعلى من سقفك بـ <b class="num">${fmtUsd(overProj)}</b>).`;
+    } else {
+      titleEl.textContent = 'اقتربت من سقف الميزانية الشهري';
+      subEl.innerHTML = `استخدمت <b class="num">${pct}%</b> من سقفك (<b class="num">${fmtUsd(budget)}</b>) وبقي <b class="num">${fmtUsd(Math.max(0, budget - sum.totalUsd))}</b> لآخر الشهر.`;
+    }
+
+    const remUsd = Math.max(0, budget - sum.totalUsd);
+    const targetDailyUsd = remUsd / remDays;
+    const targetDailyKwh = targetDailyUsd / rate;
+    targetRow.innerHTML = `
+      <div class="rounded-2xl bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700/70 p-2.5">
+        <div class="text-[10px] text-slate-500 font-bold">المسموح يومياً لتبقى ضمن السقف</div>
+        <div class="text-sm font-black text-slate-900 dark:text-white num mt-0.5">${targetDailyKwh.toFixed(1)} ك.و / يوم</div>
+      </div>
+      <div class="rounded-2xl bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700/70 p-2.5">
+        <div class="text-[10px] text-slate-500 font-bold">القيمة اليومية المتاحة</div>
+        <div class="text-sm font-black text-emerald-700 dark:text-emerald-400 num mt-0.5">${fmtUsd(targetDailyUsd)} / يوم</div>
+      </div>`;
+
+    const tips = [
+      { label: 'سخان المياه (تقليل ساعة يومياً)', kwhPerDay: 2.0 },
+      { label: 'مكيّف / دفاية (تقليل ساعة يومياً)', kwhPerDay: 1.5 },
+      { label: 'مكواة أو غسالة (تخفيف دورتين بالأسبوع)', kwhPerDay: 0.45 }
+    ];
+    tipsEl.innerHTML = `<div class="text-[10px] font-extrabold text-slate-600 dark:text-slate-300 pt-1">خطة توفير تقديرية للأيام المتبقية (${remDays} يوم):</div>` +
+      tips.map(t => {
+        const savedKwh = t.kwhPerDay * remDays;
+        const savedUsd = savedKwh * rate;
+        return `<div class="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-white/75 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-700/60">
+          <span class="font-bold text-slate-700 dark:text-slate-200">${t.label}</span>
+          <span class="font-black text-emerald-700 dark:text-emerald-400 num shrink-0">توفير ~${fmtUsd(savedUsd)}</span>
+        </div>`;
+      }).join('');
+  }
+
+  function renderPhase2(m, s, sum, archList) {
+    renderBudgetPlan(m, s, sum);
+
+    // 1. 6-month dual-axis chart
+    const sixCanvas = document.getElementById('sixMonthChart');
+    if (sixCanvas && window.Chart) {
+      const series = buildSixMonthSeries(s, sum, archList);
+      const isDark = document.documentElement.classList.contains('dark');
+      const hintEl = document.getElementById('sixMonthHint');
+      if (hintEl) {
+        hintEl.textContent = archList.length >= 1
+          ? `يعرض آخر ${series.length} أشهر (* الشهر الحالي حتى اليوم)`
+          : 'كل شهر جديد تحفظه يُضاف هنا تلقائياً لمقارنة آخر 6 أشهر';
+      }
+
+      const validUsd = series.filter(x => x.usd > 0);
+      const avgUsd = validUsd.length ? validUsd.reduce((a, b) => a + b.usd, 0) / validUsd.length : 0;
+      const maxItem = validUsd.length ? validUsd.reduce((a, b) => b.usd > a.usd ? b : a) : null;
+      const minItem = validUsd.length ? validUsd.reduce((a, b) => b.usd < a.usd ? b : a) : null;
+      const avgEl = document.getElementById('sixAvgUsd');
+      const maxEl = document.getElementById('sixMaxUsd');
+      const minEl = document.getElementById('sixMinUsd');
+      if (avgEl) avgEl.textContent = fmtUsd(avgUsd);
+      if (maxEl) maxEl.textContent = maxItem ? `${fmtUsd(maxItem.usd)} (${maxItem.label.slice(0, 8)})` : '—';
+      if (minEl) minEl.textContent = minItem ? `${fmtUsd(minItem.usd)} (${minItem.label.slice(0, 8)})` : '—';
+
+      try {
+        if (sixMonthChart) sixMonthChart.destroy();
+        sixMonthChart = new Chart(sixCanvas.getContext('2d'), {
+          data: {
+            labels: series.map(x => x.label),
+            datasets: [
+              {
+                type: 'bar',
+                label: 'الكلفة ($)',
+                data: series.map(x => x.usd),
+                backgroundColor: series.map(x => x.isCurrent
+                  ? (isDark ? 'rgba(56,189,248,0.85)' : 'rgba(29,78,216,0.85)')
+                  : (isDark ? 'rgba(251,191,36,0.75)' : 'rgba(15,76,154,0.65)')),
+                borderRadius: 8,
+                maxBarThickness: 36,
+                yAxisID: 'yUsd'
+              },
+              {
+                type: 'line',
+                label: 'الاستهلاك (ك.و)',
+                data: series.map(x => x.kwh),
+                borderColor: isDark ? '#34d399' : '#059669',
+                backgroundColor: isDark ? 'rgba(52,211,153,0.18)' : 'rgba(5,150,105,0.12)',
+                tension: 0.35,
+                borderWidth: 2.5,
+                pointRadius: 4,
+                pointBackgroundColor: isDark ? '#34d399' : '#059669',
+                yAxisID: 'yKwh'
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+              legend: {
+                display: true,
+                position: 'top',
+                labels: { color: isDark ? '#cbd5e1' : '#334155', boxWidth: 12, font: { size: 11, weight: 'bold' } }
+              },
+              tooltip: {
+                callbacks: {
+                  label: (ctx) => ctx.dataset.yAxisID === 'yUsd'
+                    ? `الكلفة: ${fmtUsd(ctx.parsed.y)}`
+                    : `الاستهلاك: ${fmtNum(ctx.parsed.y)} ك.و`
+                }
+              }
+            },
+            scales: {
+              yUsd: {
+                beginAtZero: true,
+                position: 'right',
+                grid: { color: isDark ? '#1e293b' : '#f1f5f9' },
+                ticks: { color: isDark ? '#94a3b8' : '#475569', callback: v => '$' + v }
+              },
+              yKwh: {
+                beginAtZero: true,
+                position: 'left',
+                grid: { drawOnChartArea: false },
+                ticks: { color: isDark ? '#6ee7b7' : '#047857', callback: v => v + ' ك.و' }
+              },
+              x: {
+                grid: { display: false },
+                ticks: { color: isDark ? '#94a3b8' : '#475569' }
+              }
+            }
+          }
+        });
+      } catch (e) {}
+    }
+
+    // 2. End-of-month bill projection card
+    const projMeta = document.getElementById('projMetaText');
+    const projConf = document.getElementById('projConfidence');
+    const projUsdEl = document.getElementById('projTotalUsd');
+    const projLbpEl = document.getElementById('projTotalLbp');
+    const projKwhEl = document.getElementById('projTotalKwh');
+    const projAvgEl = document.getElementById('projDailyAvg');
+    const projCmpEl = document.getElementById('projComparisons');
+    if (projUsdEl && projKwhEl) {
+      const now = new Date();
+      const dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+      const dayOfMonth = now.getDate();
+      const remDays = Math.max(0, dim - dayOfMonth);
+      const count = sum.rows.length;
+      if (projConf) {
+        if (count >= 7) { projConf.textContent = 'توقّع دقيق'; projConf.className = 'px-2.5 py-1 rounded-full text-[10px] font-black bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 shrink-0'; }
+        else if (count >= 3) { projConf.textContent = 'توقّع جيّد'; projConf.className = 'px-2.5 py-1 rounded-full text-[10px] font-black bg-sky-500/15 text-sky-800 dark:text-sky-300 shrink-0'; }
+        else { projConf.textContent = 'مبدئي'; projConf.className = 'px-2.5 py-1 rounded-full text-[10px] font-black bg-amber-500/15 text-amber-800 dark:text-amber-300 shrink-0'; }
+      }
+      if (projMeta) projMeta.textContent = `مضى ${dayOfMonth} من ${dim} يوم (متبقي ${remDays} يوم) • بناءً على ${count} قراءة`;
+      projUsdEl.textContent = fmtUsd(sum.fUsd);
+      if (projLbpEl) projLbpEl.textContent = fmtLbp(sum.fUsd, s.exchangeRate);
+      projKwhEl.textContent = `${Math.round(sum.fKwh)} ك.و`;
+      if (projAvgEl) projAvgEl.textContent = `${sum.avgKwh.toFixed(1)} ك.و/يوم (${fmtUsd(sum.avgUsd)})`;
+      if (projCmpEl) {
+        const lines = [];
+        const lastA = archList && archList[0];
+        if (lastA && Number(lastA.totalUsd) > 0 && count > 0) {
+          const diff = sum.fUsd - Number(lastA.totalUsd);
+          lines.push(diff <= 0
+            ? `<div class="text-emerald-700 dark:text-emerald-400">📉 أقل من ${esc(lastA.monthLabel)} بـ <span class="num">${fmtUsd(Math.abs(diff))}</span></div>`
+            : `<div class="text-rose-600 dark:text-rose-400">📈 أعلى من ${esc(lastA.monthLabel)} بـ <span class="num">+${fmtUsd(diff)}</span></div>`);
+        }
+        const bgt = Number(s.budgetUsd) || 0;
+        if (bgt > 0 && count > 0) {
+          const bDiff = sum.fUsd - bgt;
+          lines.push(bDiff <= 0
+            ? `<div class="text-emerald-700 dark:text-emerald-400">✅ ضمن سقف الميزانية (<span class="num">${fmtUsd(bgt)}</span>) بهامش <span class="num">${fmtUsd(Math.abs(bDiff))}</span></div>`
+            : `<div class="text-rose-600 dark:text-rose-400">⚠️ متوقّع تتجاوز السقف (<span class="num">${fmtUsd(bgt)}</span>) بـ <span class="num">${fmtUsd(bDiff)}</span></div>`);
+        }
+        projCmpEl.innerHTML = lines.join('');
+      }
+    }
+  }
+
+  function buildReportPayload(meterObj, archItem) {
+    const s = meterObj.settings;
+    if (archItem) {
+      const totalUsd = Number(archItem.totalUsd || 0);
+      const totalKwh = Number(archItem.totalKwh || 0);
+      const fee = Number(archItem.fixedFee != null ? archItem.fixedFee : s.fixedFee) || 0;
+      const kwhUsd = Math.max(0, totalUsd - fee);
+      return {
+        title: s.title || 'عداد الاشتراك',
+        monthLabel: archItem.monthLabel || 'شهر مؤرشف',
+        startMeter: Number(archItem.startMeter || 0),
+        endMeter: Number(archItem.endMeter || 0),
+        totalKwh,
+        rate: Number(archItem.kwhPrice != null ? archItem.kwhPrice : s.kwhPrice) || 0,
+        fee,
+        kwhUsd,
+        totalUsd,
+        lbpRate: Number(s.exchangeRate) || 89500,
+        avgKwh: totalKwh / 30,
+        fUsd: totalUsd,
+        paidStatus: archItem.paid === false ? 'غير مدفوع' : 'مدفوع ✓',
+        isArchive: true,
+        rows: []
+      };
+    }
+    const sum = compute(meterObj);
+    return {
+      title: s.title || 'عداد الاشتراك',
+      monthLabel: s.monthLabel || 'الشهر الحالي',
+      startMeter: Number(s.startMeter || 0),
+      endMeter: Number(sum.latestMeter || 0),
+      totalKwh: Number(sum.totalKwh || 0),
+      rate: Number(s.kwhPrice) || 0,
+      fee: Number(s.fixedFee) || 0,
+      kwhUsd: Number(sum.kwhUsd || 0),
+      totalUsd: Number(sum.totalUsd || 0),
+      lbpRate: Number(s.exchangeRate) || 89500,
+      avgKwh: Number(sum.avgKwh || 0),
+      fUsd: Number(sum.fUsd || 0),
+      paidStatus: 'قيد المتابعة',
+      isArchive: false,
+      rows: sum.rows.slice(-10)
+    };
+  }
+
+  function exportReportPng(p) {
+    const W = 1080, hasRows = p.rows && p.rows.length > 0;
+    const H = hasRows ? (900 + p.rows.length * 46) : 880;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const ctx = c.getContext('2d');
+    const font = 'system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif';
+
+    ctx.fillStyle = '#f1f5f9';
+    ctx.fillRect(0, 0, W, H);
+
+    // Header gradient
+    const g = ctx.createLinearGradient(0, 0, W, 240);
+    g.addColorStop(0, '#0f172a');
+    g.addColorStop(1, '#1d4ed8');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, 230);
+
+    ctx.direction = 'rtl';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#93c5fd';
+    ctx.font = `bold 26px ${font}`;
+    ctx.fillText('⚡ عداد الاشتراك — تقرير شهري', W - 56, 72);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `900 44px ${font}`;
+    ctx.fillText(p.title, W - 56, 134);
+
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = `bold 28px ${font}`;
+    ctx.fillText(`الشهر: ${p.monthLabel}   |   الحالة: ${p.paidStatus}`, W - 56, 186);
+
+    // Total Card
+    ctx.fillStyle = '#ffffff';
+    roundRect(ctx, 48, 262, W - 96, 190, 28);
+    ctx.fill();
+    ctx.fillStyle = '#64748b';
+    ctx.font = `bold 24px ${font}`;
+    ctx.fillText('إجمالي الفاتورة', W - 84, 316);
+    ctx.fillStyle = '#1e3a8a';
+    ctx.font = `900 66px ${font}`;
+    ctx.fillText(fmtUsd(p.totalUsd), W - 84, 392);
+    ctx.fillStyle = '#475569';
+    ctx.font = `bold 26px ${font}`;
+    ctx.fillText(fmtLbp(p.totalUsd, p.lbpRate), W - 84, 432);
+
+    // Breakdown Grid
+    const items = [
+      ['القراءة السابقة', fmtNum(p.startMeter)],
+      ['آخر قراءة', fmtNum(p.endMeter)],
+      ['إجمالي الاستهلاك', `${fmtNum(p.totalKwh)} ك.و`],
+      ['تسعيرة الكيلو', fmtUsd(p.rate)],
+      ['كلفة الاستهلاك', fmtUsd(p.kwhUsd)],
+      ['الاشتراك الثابت', fmtUsd(p.fee)]
+    ];
+    items.forEach((it, i) => {
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const bx = col === 0 ? W - 48 - 476 : 48;
+      const by = 480 + row * 102;
+      ctx.fillStyle = '#ffffff';
+      roundRect(ctx, bx, by, 476, 86, 20);
+      ctx.fill();
+      ctx.fillStyle = '#64748b';
+      ctx.font = `bold 21px ${font}`;
+      ctx.fillText(it[0], bx + 450, by + 33);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `900 29px ${font}`;
+      ctx.fillText(it[1], bx + 450, by + 69);
+    });
+
+    let curY = 800;
+    if (hasRows) {
+      ctx.fillStyle = '#ffffff';
+      roundRect(ctx, 48, curY, W - 96, 62 + p.rows.length * 46, 22);
+      ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `bold 24px ${font}`;
+      ctx.fillText('آخر القراءات المسجّلة', W - 80, curY + 42);
+      curY += 64;
+      p.rows.forEach((r, idx) => {
+        if (idx % 2 === 0) {
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(64, curY - 28, W - 128, 42);
+        }
+        ctx.fillStyle = '#334155';
+        ctx.font = `bold 21px ${font}`;
+        ctx.textAlign = 'right';
+        ctx.fillText(`${fmtDate(r.date)}   —   قراءة: ${fmtNum(r.meter)}   (+${fmtNum(r.diffKwh)} ك.و)`, W - 80, curY);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#1e3a8a';
+        ctx.fillText(fmtUsd(r.cumBillUsd), 80, curY);
+        ctx.textAlign = 'right';
+        curY += 46;
+      });
+    }
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#64748b';
+    ctx.font = `bold 20px ${font}`;
+    const stamp = new Date().toLocaleDateString('ar-LB', { year: 'numeric', month: 'short', day: 'numeric' });
+    ctx.fillText(`تم الإنشاء عبر تطبيق عداد الاشتراك • ${stamp}`, W / 2, H - 30);
+
+    const a = document.createElement('a');
+    const safeMonth = String(p.monthLabel || 'report').replace(/[^\w\u0600-\u06FF-]+/g, '_');
+    a.download = `kahraba-${safeMonth}.png`;
+    a.href = c.toDataURL('image/png');
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showToast('تم تحميل التقرير كصورة PNG ✓', 'success');
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  function exportReportPdf(p) {
+    const area = document.getElementById('printReportArea');
+    if (!area) return;
+    const rowsHtml = (p.rows && p.rows.length)
+      ? `<table style="width:100%;border-collapse:collapse;margin-top:16px;font-size:12px;">
+          <thead><tr style="background:#f1f5f9;text-align:right;">
+            <th style="padding:8px;border:1px solid #cbd5e1;">التاريخ</th>
+            <th style="padding:8px;border:1px solid #cbd5e1;">القراءة</th>
+            <th style="padding:8px;border:1px solid #cbd5e1;">الاستهلاك</th>
+            <th style="padding:8px;border:1px solid #cbd5e1;">التراكمي ($)</th>
+          </tr></thead>
+          <tbody>${p.rows.map(r => `<tr>
+            <td style="padding:7px;border:1px solid #e2e8f0;">${fmtDate(r.date)}</td>
+            <td style="padding:7px;border:1px solid #e2e8f0;font-weight:bold;">${fmtNum(r.meter)}</td>
+            <td style="padding:7px;border:1px solid #e2e8f0;">+${fmtNum(r.diffKwh)} ك.و</td>
+            <td style="padding:7px;border:1px solid #e2e8f0;font-weight:bold;">${fmtUsd(r.cumBillUsd)}</td>
+          </tr>`).join('')}</tbody>
+        </table>`
+      : '';
+    area.innerHTML = `
+      <div style="border:2px solid #0f172a;border-radius:16px;padding:24px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #e2e8f0;padding-bottom:14px;">
+          <div>
+            <div style="font-size:13px;color:#1d4ed8;font-weight:bold;">⚡ عداد الاشتراك — تقرير شهري</div>
+            <h1 style="margin:6px 0 0;font-size:24px;color:#0f172a;">${esc(p.title)}</h1>
+          </div>
+          <div style="text-align:left;">
+            <div style="font-size:13px;font-weight:bold;color:#334155;">${esc(p.monthLabel)}</div>
+            <div style="font-size:12px;color:#64748b;margin-top:4px;">${esc(p.paidStatus)}</div>
+          </div>
+        </div>
+        <div style="background:#f8fafc;border-radius:12px;padding:16px;margin-top:16px;display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-size:14px;font-weight:bold;color:#334155;">إجمالي الفاتورة</span>
+          <div style="text-align:left;">
+            <div style="font-size:28px;font-weight:900;color:#1e3a8a;">${fmtUsd(p.totalUsd)}</div>
+            <div style="font-size:13px;color:#475569;">${fmtLbp(p.totalUsd, p.lbpRate)}</div>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;font-size:13px;">
+          <div style="padding:10px;border:1px solid #e2e8f0;border-radius:10px;">السابق: <b>${fmtNum(p.startMeter)}</b></div>
+          <div style="padding:10px;border:1px solid #e2e8f0;border-radius:10px;">الحالي: <b>${fmtNum(p.endMeter)}</b></div>
+          <div style="padding:10px;border:1px solid #e2e8f0;border-radius:10px;">الاستهلاك: <b>${fmtNum(p.totalKwh)} ك.و</b></div>
+          <div style="padding:10px;border:1px solid #e2e8f0;border-radius:10px;">تسعيرة الكيلو: <b>${fmtUsd(p.rate)}</b></div>
+          <div style="padding:10px;border:1px solid #e2e8f0;border-radius:10px;">كلفة الاستهلاك: <b>${fmtUsd(p.kwhUsd)}</b></div>
+          <div style="padding:10px;border:1px solid #e2e8f0;border-radius:10px;">الاشتراك الثابت: <b>${fmtUsd(p.fee)}</b></div>
+        </div>
+        ${rowsHtml}
+        <div style="margin-top:20px;text-align:center;font-size:11px;color:#64748b;">تم الإنشاء بتاريخ ${new Date().toLocaleDateString('ar-LB')} عبر تطبيق عداد الاشتراك</div>
+      </div>`;
+    setTimeout(() => window.print(), 120);
+  }
+
+  function shareReportWhatsApp(p) {
+    const lines = [
+      `⚡ *تقرير اشتراك الكهرباء — ${p.title}*`,
+      `📅 الشهر: ${p.monthLabel}`,
+      `🔢 القراءة: ${fmtNum(p.startMeter)} ← ${fmtNum(p.endMeter)}`,
+      `📊 الاستهلاك: *${fmtNum(p.totalKwh)} ك.و* (تسعيرة ${fmtUsd(p.rate)}/ك.و)`,
+      `💵 كلفة الاستهلاك: ${fmtUsd(p.kwhUsd)} + ثابت: ${fmtUsd(p.fee)}`,
+      `💰 *المجموع: ${fmtUsd(p.totalUsd)}* (${fmtLbp(p.totalUsd, p.lbpRate)})`,
+      !p.isArchive ? `📈 توقّع آخر الشهر: ~${fmtUsd(p.fUsd)}` : `✅ الحالة: ${p.paidStatus}`
+    ];
+    window.open(`https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`, '_blank');
+  }
+
+  const pngBtn = document.getElementById('exportReportPngBtn');
+  if (pngBtn) pngBtn.addEventListener('click', () => exportReportPng(buildReportPayload(activeMeter(), null)));
+  const pdfBtn = document.getElementById('exportReportPdfBtn');
+  if (pdfBtn) pdfBtn.addEventListener('click', () => exportReportPdf(buildReportPayload(activeMeter(), null)));
+  const waBtn = document.getElementById('shareReportWaBtn');
+  if (waBtn) waBtn.addEventListener('click', () => shareReportWhatsApp(buildReportPayload(activeMeter(), null)));
+
+  const archListEl = document.getElementById('archiveList');
+  if (archListEl) {
+    archListEl.addEventListener('click', (e) => {
+      const pBtn = e.target.closest('[data-arch-png]');
+      if (pBtn) {
+        const idx = parseInt(pBtn.getAttribute('data-arch-png'), 10);
+        const m = activeMeter();
+        if (m.archive && m.archive[idx]) exportReportPng(buildReportPayload(m, m.archive[idx]));
+        return;
+      }
+      const wBtn = e.target.closest('[data-arch-wa]');
+      if (wBtn) {
+        const idx = parseInt(wBtn.getAttribute('data-arch-wa'), 10);
+        const m = activeMeter();
+        if (m.archive && m.archive[idx]) shareReportWhatsApp(buildReportPayload(m, m.archive[idx]));
+      }
+    });
+  }
+
+
 })();
