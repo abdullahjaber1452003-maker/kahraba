@@ -274,15 +274,42 @@ export default {
         activeIds.add(m.id);
         const title = (m.settings && m.settings.title) ? String(m.settings.title).slice(0, 60) : '';
         if (!mb[m.id]) {
-          // Each meter independently receives its own free trial period
+          // Anti-abuse: only 1 free trial per account. Deleting & re-creating a meter NEVER resets the trial!
           const extraBonus = Math.max(0, Number(meta && meta.pendingRefBonusDays) || 0);
-          mb[m.id] = {
-            createdAt: now,
-            expiresAt: now + (trialDays + extraBonus) * 86400000,
-            paid: false,
-            removed: false,
-            title
-          };
+          const alreadyUsedTrial = !!(meta && meta.freeTrialGranted) || Object.keys(mb).length > 0;
+          if (!alreadyUsedTrial) {
+            mb[m.id] = {
+              createdAt: now,
+              expiresAt: now + (trialDays + extraBonus) * 86400000,
+              paid: false,
+              removed: false,
+              title
+            };
+            if (meta) meta.freeTrialGranted = true;
+          } else {
+            // Check if replacing a recently removed meter that still had remaining days
+            const donorId = Object.keys(mb).find(k => mb[k] && mb[k].removed && !mb[k].transferred && Number(mb[k].expiresAt || 0) > now);
+            if (donorId) {
+              mb[m.id] = {
+                createdAt: now,
+                expiresAt: Number(mb[donorId].expiresAt) + extraBonus * 86400000,
+                paid: !!mb[donorId].paid,
+                removed: false,
+                title
+              };
+              mb[donorId] = { ...mb[donorId], transferred: true };
+            } else {
+              // No remaining trial/paid days to inherit -> requires $1/year upfront
+              mb[m.id] = {
+                createdAt: now,
+                expiresAt: now + extraBonus * 86400000,
+                paid: false,
+                removed: false,
+                title
+              };
+            }
+            if (meta && !meta.freeTrialGranted) meta.freeTrialGranted = true;
+          }
           if (extraBonus > 0 && meta) meta.pendingRefBonusDays = 0;
           changed = true;
         } else {
@@ -365,6 +392,19 @@ export default {
       return updated;
     };
 
+    const userCanShareFamily = (meta, globalCfg) => {
+      if (!meta) return false;
+      if (meta.isPro) return true;
+      const defaultPrice = Number.isFinite(Number(globalCfg && globalCfg.pricePerMeterYear)) ? Number(globalCfg.pricePerMeterYear) : 1;
+      const unitPrice = (meta.customPrice !== null && meta.customPrice !== undefined && meta.customPrice !== '' && Number.isFinite(Number(meta.customPrice)))
+        ? Math.max(0, Number(meta.customPrice))
+        : defaultPrice;
+      if (unitPrice <= 0) return true;
+      const now = Date.now();
+      const mb = (meta.meterBilling && typeof meta.meterBilling === 'object') ? meta.meterBilling : {};
+      return Object.values(mb).some(info => info && !info.removed && !!info.paid && Number(info.expiresAt || 0) > now);
+    };
+
     const resolveEffectiveConfig = (globalCfg, meta) => {
       const mSum = summarizeMeters(meta, globalCfg);
       return {
@@ -391,7 +431,8 @@ export default {
         referralBonusDays: globalCfg.referralBonusDays,
         referralCode: meta ? (meta.referralCode || '') : '',
         referralCount: meta ? (Number(meta.referralCount) || 0) : 0,
-        referralBonusDaysTotal: meta ? (Number(meta.referralBonusDaysTotal) || 0) : 0
+        referralBonusDaysTotal: meta ? (Number(meta.referralBonusDaysTotal) || 0) : 0,
+        canShareFamily: userCanShareFamily(meta, globalCfg)
       };
     };
 
@@ -762,6 +803,11 @@ export default {
       if (!shareId) return jsonRes({ ok: false, error: 'معرف مفقود' }, 400);
       const uid = await KV.get(`share:${shareId}`);
       if (!uid) return jsonRes({ ok: false, error: 'الرابط غير موجود' }, 404);
+      const globalCfg = await getGlobalConfig();
+      const ownerMeta = await getUserMeta(uid);
+      if (!userCanShareFamily(ownerMeta, globalCfg)) {
+        return jsonRes({ ok: false, locked: true, error: 'رابط العيلة متاح فقط بعد تفعيل الاشتراك المدفوع.' }, 403);
+      }
       const dataRaw = await KV.get(`data:${uid}`);
       if (!dataRaw) return jsonRes({ ok: false, error: 'لا توجد بيانات' }, 404);
       const data = JSON.parse(dataRaw);
@@ -867,7 +913,7 @@ export default {
             }
           } catch (e) {}
           const synced = syncMeterBilling(meta, metersList, globalCfg);
-          const mMeta = synced.changed ? { ...meta, meterBilling: synced.meterBilling } : meta;
+          const mMeta = synced.changed ? { ...meta, meterBilling: synced.meterBilling, freeTrialGranted: !!meta.freeTrialGranted || Object.keys(synced.meterBilling || {}).length > 0 } : meta;
           if (synced.changed) await KV.put(`meta:${uid}`, JSON.stringify(mMeta));
           const mSum = summarizeMeters(mMeta, globalCfg);
           users.push({

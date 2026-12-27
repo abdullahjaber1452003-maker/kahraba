@@ -996,6 +996,12 @@
   });
 
   document.getElementById('shareFamilyBtn').addEventListener('click', () => {
+    if (typeof remoteConfig === 'object' && remoteConfig && remoteConfig.canShareFamily === false) {
+      const price = remoteConfig.pricePerMeterYear ?? 1;
+      const whish = remoteConfig.whishNumber || '79117048';
+      showToast(`ميزة رابط العيلة متاحة بعد تفعيل الاشتراك ($${price}/سنة عبر Whish: ${whish})`, 'error');
+      return;
+    }
     if (authSession && authSession.shareId) {
       copyText(`${window.location.origin}${window.location.pathname}?live=${authSession.shareId}`, 'تم نسخ رابط العيلة الثابت — بدون تسجيل دخول!');
     } else {

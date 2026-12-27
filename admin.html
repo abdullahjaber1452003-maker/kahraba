@@ -27,8 +27,15 @@
         <p class="text-xs text-slate-500 mt-1">أدخل رمز الإدارة (<code class="font-bold">ADMIN_KEY</code>) للدخول</p>
       </div>
       <div class="space-y-3">
-        <input id="adminKeyInput" type="password" autocomplete="current-password" placeholder="أدخل ADMIN_KEY"
-          class="w-full px-4 py-3 rounded-2xl border border-slate-300 bg-slate-50 text-center font-bold tracking-wider focus:outline-none focus:ring-2 focus:ring-blue-600" />
+        <div class="relative">
+          <input id="adminKeyInput" type="password" autocomplete="current-password" placeholder="أدخل ADMIN_KEY"
+            class="w-full px-4 py-3 pl-11 rounded-2xl border border-slate-300 bg-slate-50 text-center font-bold tracking-wider focus:outline-none focus:ring-2 focus:ring-blue-600" />
+          <button id="toggleAdminPw" type="button" class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-base" title="إظهار/إخفاء">👁</button>
+        </div>
+        <label class="flex items-center justify-center gap-2 text-xs font-bold text-slate-600 cursor-pointer select-none">
+          <input id="rememberAdminKey" type="checkbox" checked class="w-4 h-4 accent-blue-700 rounded" />
+          <span>تذكّرني على هذا الجهاز</span>
+        </label>
         <button id="loginBtn" class="w-full py-3 rounded-2xl bg-blue-700 hover:bg-blue-800 text-white font-black shadow-md transition">دخول</button>
         <p id="loginErr" class="text-xs font-bold text-rose-600 text-center hidden"></p>
       </div>
@@ -46,7 +53,7 @@
           <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center text-xl font-black shrink-0">⚡</div>
           <div>
             <div class="font-black text-sm">عداد الاشتراك</div>
-            <div class="text-[11px] text-slate-400">لوحة الإدارة • v9</div>
+            <div class="text-[11px] text-slate-400">لوحة الإدارة • v10</div>
           </div>
         </div>
         <nav class="space-y-1.5">
@@ -183,7 +190,7 @@
           <div class="bg-white rounded-3xl border border-slate-200 p-5 space-y-4 shadow-xs">
             <div>
               <h3 class="font-black text-base">💵 تسجيل دفعة جديدة يدوياً</h3>
-              <p class="text-xs text-slate-500 mt-0.5">الدفعات من زر >bI✓ $1 سنة</b> تتسجل تلقائياً هون، وفيك تسجّل أي دفعة يدوية كمان.</p>
+              <p class="text-xs text-slate-500 mt-0.5">الدفعات من زر <b>✓ $1 سنة</b> تتسجل تلقائياً هون، وفيك تسجّل أي دفعة يدوية كمان.</p>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               <input id="payName" type="text" placeholder="اسم الزبون" class="px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold" />
@@ -372,12 +379,12 @@
   <script>
     const API_URL = 'https://kahrabakv.abdullahjaber1452003.workers.dev';
     const APP_URL = location.origin + location.pathname.replace(/admin\.html.*$/, '');
-    let adminKey = sessionStorage.getItem('kahraba_admin_key') || '';
+    let adminKey = localStorage.getItem('kahraba_admin_key') || sessionStorage.getItem('kahraba_admin_key') || '';
     let state = { config: {}, users: [], invites: [], payments: [] };
     let userFilter = 'all';
     let editingUid = null;
 
-    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;'1'<':'&lt;'1'>':'&gt;'1'"':'&quot;'1"'":'&#39;' }[c]));
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
     const fmtDate = (ts) => ts ? new Date(Number(ts)).toLocaleDateString('ar-LB') : '—';
     const fmtIso = (ts) => ts ? new Date(Number(ts)).toISOString().slice(0, 10) : '';
     const toWaPhone = (raw) => {
@@ -406,7 +413,7 @@
     };
 
     const switchTab = (name) => {
-      ['overview'1'users'1'payments'1'invites'1'settings'].forEach(t => {
+      ['overview','users','payments','invites','settings'].forEach(t => {
         document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
       });
       document.querySelectorAll('.tab-btn, .side-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
@@ -436,7 +443,7 @@
         body: body ? JSON.stringify(body) : null
       });
       const json = await res.json().catch(() => ({ ok: false, error: 'خطأ في الاستجابة' }));
-      if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+      if (!res.ok) { const err = new Error(json.error || `HTTP ${res.status}`); err.status = res.status; throw err; }
       return json;
     };
 
@@ -529,12 +536,12 @@
                 <div class="min-w-0 truncate">
                   <b>${esc(m.title)}</b> • ${m.expired ? `<span class="text-rose-600 font-black">منتهي ($${m.priceUsd})</span>` : m.paid ? `<span class="text-emerald-700 font-bold">مدفوع حتى ${fmtDate(m.expiresAt)}</span>` : `<span class="text-amber-700 font-bold">مهلة (بقي ${m.daysLeft} يوم)</span>`}
                 </div>
-                <button data-act="payMeter" data-uid="${esc(u.uid)}" data-val="${esc(m.id)}" class="ubtn shrink-0 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px]"I✓ $${m.priceUsd} سنة</button>
+                <button data-act="payMeter" data-uid="${esc(u.uid)}" data-val="${esc(m.id)}" class="ubtn shrink-0 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px]">✓ $${m.priceUsd} سنة</button>
               </div>`).join('')}</div>` : ''}
           </div>
 
           <div class="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100 text-[11px] font-bold">
-            <button data-act="edit" data-uid="${esc(u.uid)}" class="ubtn px-3 py-1.5 rounded-xl bg-slate-900 text-white"I✏️ تخصيص</button>
+            <button data-act="edit" data-uid="${esc(u.uid)}" class="ubtn px-3 py-1.5 rounded-xl bg-slate-900 text-white">✏️ تخصيص</button>
             <button data-act="pro" data-uid="${esc(u.uid)}" data-val="${u.isPro ? 'false' : 'true'}" class="ubtn px-3 py-1.5 rounded-xl ${u.isPro ? 'bg-amber-400 text-slate-950' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${u.isPro ? 'PRO مفعّل ⭐' : 'تحويل PRO'}</button>
             <button data-act="status" data-uid="${esc(u.uid)}" data-val="${active ? 'suspended' : 'active'}" class="ubtn px-3 py-1.5 rounded-xl ${active ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-emerald-600 text-white'}">${active ? 'إيقاف' : 'تفعيل'}</button>
             ${u.phone ? `<a href="${buildWaRemindUrl(u)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200">واتساب 📲</a>` : ''}
@@ -678,32 +685,57 @@
       document.getElementById('editModal').classList.remove('hidden');
     };
 
-    const loadAll = async () => {
-      try {
-        const data = await api('/api/admin/overview');
-        state = data;
-        document.getElementById('loginBox').classList.add('hidden');
-        document.getElementById('panelBox').classList.remove('hidden');
-        render();
-      } catch (e) {
+    const saveAdminKey = (k) => {
+      const rem = document.getElementById('rememberAdminKey');
+      if (!rem || rem.checked) {
+        localStorage.setItem('kahraba_admin_key', k);
         sessionStorage.removeItem('kahraba_admin_key');
-        document.getElementById('panelBox').classList.add('hidden');
-        document.getElementById('loginBox').classList.remove('hidden');
-        const err = document.getElementById('loginErr');
-        err.textContent = e.message;
-        err.classList.remove('hidden');
+      } else {
+        sessionStorage.setItem('kahraba_admin_key', k);
+        localStorage.removeItem('kahraba_admin_key');
       }
+    };
+
+    const loadAll = async () => {
+      let data;
+      try {
+        data = await api('/api/admin/overview');
+      } catch (e) {
+        if (e.status === 401 || e.status === 503) {
+          localStorage.removeItem('kahraba_admin_key');
+          sessionStorage.removeItem('kahraba_admin_key');
+          document.getElementById('panelBox').classList.add('hidden');
+          document.getElementById('loginBox').classList.remove('hidden');
+          const err = document.getElementById('loginErr');
+          err.textContent = e.status === 401
+            ? `${e.message} — تأكد أنك تدخل ADMIN_KEY من Cloudflare Secrets وليس رمز PIN لحسابك.`
+            : e.message;
+          err.classList.remove('hidden');
+        } else {
+          toast('تعذّر تحديث البيانات مؤقتاً: ' + e.message, false);
+        }
+        return;
+      }
+      state = data;
+      document.getElementById('loginBox').classList.add('hidden');
+      document.getElementById('panelBox').classList.remove('hidden');
+      try { render(); } catch (re) { console.error(re); toast('خطأ في عرض أحد العناصر: ' + re.message, false); }
+    };
+
+    document.getElementById('toggleAdminPw').onclick = () => {
+      const inp = document.getElementById('adminKeyInput');
+      inp.type = inp.type === 'password' ? 'text' : 'password';
     };
 
     document.getElementById('loginBtn').onclick = () => {
       adminKey = document.getElementById('adminKeyInput').value.trim();
       if (!adminKey) return;
-      sessionStorage.setItem('kahraba_admin_key', adminKey);
+      saveAdminKey(adminKey);
       loadAll();
     };
     document.getElementById('adminKeyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('loginBtn').click(); });
 
-    const doLogout = () => { sessionStorage.removeItem('kahraba_admin_key'); location.reload(); };
+    const doLogout = () => { localStorage.removeItem('kahraba_admin_key'); sessionStorage.removeItem('kahraba_admin_key'); location.reload(); };
     document.getElementById('logoutBtn').onclick = doLogout;
     document.getElementById('logoutBtnDesk').onclick = doLogout;
     document.getElementById('refreshBtn').onclick = loadAll;
