@@ -9,7 +9,7 @@
   <script>
     // v12: Silent automatic self-updater (never wipes user data/localStorage)
     (function () {
-      const CUR_VER = '20261229c';
+      const CUR_VER = '20261229d';
       const VER_KEY = 'kahraba_app_ver';
       const GUARD_KEY = 'kahraba_reloaded_for';
       async function checkUpdate() {
@@ -91,6 +91,7 @@
       @page { size: A4 portrait; margin: 12mm; }
     }
   </style>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body class="min-h-screen pb-28 bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
 <div id="printReportArea"></div>
@@ -633,6 +634,6 @@
     </nav>
   </div>
 
-  <script src="./app.js?v=20261229c"></script>
+  <script src="./app.js?v=20261229d"></script>
 </body>
 </html>

@@ -743,6 +743,7 @@
     if (!GOOGLE_CLIENT_ID || !window.google || !window.google.accounts) {
       wrap.classList.add('hidden');
       fb.classList.remove('hidden');
+      if (GOOGLE_CLIENT_ID && (window._gsiTries=(window._gsiTries||0)+1)<25) setTimeout(initGoogleSignIn,350);
       return;
     }
     wrap.classList.remove('hidden');
