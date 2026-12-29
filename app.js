@@ -367,23 +367,46 @@
     } catch (e) {}
   }
 
+  function getReadingBounds(meterObj, entryDate) {
+    const startM = Number(meterObj.settings.startMeter) || 0;
+    const sorted = [...(meterObj.readings || [])].sort((a, b) => a.date !== b.date ? a.date.localeCompare(b.date) : a.meter - b.meter);
+    let prevRow = null, nextRow = null;
+    for (const r of sorted) {
+      if (r.date <= entryDate) prevRow = r;
+      else if (!nextRow && r.date > entryDate) nextRow = r;
+    }
+    return { prevRow, nextRow, minVal: prevRow ? prevRow.meter : startM, maxVal: nextRow ? nextRow.meter : Infinity, isBackfill: !!nextRow };
+  }
+
   function updateLivePreview() {
     const m = activeMeter(); if (!m) return;
     const raw = document.getElementById('readingInput').value;
     const p = document.getElementById('livePreview');
     if (!raw) { p.classList.add('hidden'); return; }
-    const v = parseFloat(raw), sum = compute(m), s = m.settings;
+    const v = parseFloat(raw), s = m.settings;
+    const entryDate = document.getElementById('dateInput').value || todayISO();
+    const b = getReadingBounds(m, entryDate);
     p.classList.remove('hidden');
-    if (v < sum.latestMeter) {
+    if (!Number.isFinite(v)) { p.classList.add('hidden'); return; }
+    if (v < b.minVal) {
       p.className = 'p-3 rounded-xl border text-xs bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 font-bold';
-      p.textContent = `الرقم أصغر من آخر قراءة (${fmtNum(sum.latestMeter)})`;
+      p.textContent = b.prevRow ? `الرقم أصغر من قراءة ${fmtDate(b.prevRow.date)} (${fmtNum(b.minVal)})` : `الرقم أصغر من قراءة البداية (${fmtNum(b.minVal)})`;
       return;
     }
-    const entryDate = document.getElementById('dateInput').value || todayISO();
-    const gap = sum.latestRow ? Math.max(1, rawDaysDiff(sum.latestRow.date, entryDate)) : 1;
-    const dk = Number((v - sum.latestMeter).toFixed(2)), perDay = Number((dk / gap).toFixed(2));
-    const tk = Number((v - s.startMeter).toFixed(2)), tu = tk * s.kwhPrice + s.fixedFee;
+    if (v > b.maxVal) {
+      p.className = 'p-3 rounded-xl border text-xs bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 font-bold';
+      p.textContent = `الرقم أكبر من قراءة ${fmtDate(b.nextRow.date)} (${fmtNum(b.maxVal)})`;
+      return;
+    }
+    const gap = b.prevRow ? Math.max(1, rawDaysDiff(b.prevRow.date, entryDate)) : 1;
+    const dk = Number((v - b.minVal).toFixed(2)), perDay = Number((dk / gap).toFixed(2));
     p.className = 'p-3 rounded-xl border text-xs bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 flex flex-wrap justify-between gap-2';
+    if (b.isBackfill) {
+      const nextDk = Number((b.nextRow.meter - v).toFixed(2));
+      p.innerHTML = `<span>📅 تسجيل يوم سابق: <b class="num">+${fmtNum(dk)} ك.و (${fmtUsd(dk * s.kwhPrice)})</b></span><span>${fmtDate(b.nextRow.date)}: <b class="num">+${fmtNum(nextDk)} ك.و</b></span>`;
+      return;
+    }
+    const tk = Number((v - s.startMeter).toFixed(2)), tu = tk * s.kwhPrice + s.fixedFee;
     p.innerHTML = gap > 1
       ? `<span>خلال <b>${gap} أيام</b>: <b class="num">+${fmtNum(dk)} ك.و</b> • المعدل: <b class="num">${fmtNum(perDay)} ك.و/يوم (${fmtUsd(perDay * s.kwhPrice)})</b></span><span>المجموع: <b class="num">${fmtUsd(tu)}</b></span>`
       : `<span>اليوم: <b class="num">+${fmtNum(dk)} ك.و (${fmtUsd(dk * s.kwhPrice)})</b></span><span>المجموع: <b class="num">${fmtUsd(tu)}</b></span>`;
@@ -942,9 +965,12 @@
   document.getElementById('dateInput').addEventListener('change', updateLivePreview);
   document.getElementById('readingForm').addEventListener('submit', (e) => {
     e.preventDefault();
-    const m = activeMeter(), sum = compute(m), val = parseFloat(document.getElementById('readingInput').value);
-    if (!Number.isFinite(val) || val < sum.latestMeter) { showToast(`أدخل رقماً يساوي أو أكبر من ${fmtNum(sum.latestMeter)}`, 'error'); return; }
-    m.readings.push({ id: 'r_' + Date.now(), date: document.getElementById('dateInput').value || todayISO(), meter: val, note: document.getElementById('noteInput').value.trim() });
+    const m = activeMeter(), val = parseFloat(document.getElementById('readingInput').value);
+    const entryDate = document.getElementById('dateInput').value || todayISO();
+    const b = getReadingBounds(m, entryDate);
+    if (!Number.isFinite(val) || val < b.minVal) { showToast(b.prevRow ? `أدخل رقماً ≥ ${fmtNum(b.minVal)} (${fmtDate(b.prevRow.date)})` : `أدخل رقماً ≥ ${fmtNum(b.minVal)}`, 'error'); return; }
+    if (val > b.maxVal) { showToast(`الرقم أكبر من قراءة ${fmtDate(b.nextRow.date)} (${fmtNum(b.maxVal)})`, 'error'); return; }
+    m.readings.push({ id: 'r_' + Date.now(), date: entryDate, meter: val, note: document.getElementById('noteInput').value.trim() });
     closeEntryModal(); renderApp(); syncToCloud();
     showToast('تم حفظ القراءة وتحديث المجموع', 'success');
   });
