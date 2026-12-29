@@ -9,7 +9,7 @@
   <script>
     // v12: Silent automatic self-updater (never wipes user data/localStorage)
     (function () {
-      const CUR_VER = '20261229d';
+      const CUR_VER = '20261229e';
       const VER_KEY = 'kahraba_app_ver';
       const GUARD_KEY = 'kahraba_reloaded_for';
       async function checkUpdate() {
@@ -20,7 +20,7 @@
           const latest = String(info && info.version || '').trim();
           if (!latest) return;
           const saved = localStorage.getItem(VER_KEY) || CUR_VER;
-          if (latest !== saved && sessionStorage.getItem(GUARD_KEY) !== latest) {
+          if (latest !== CUR_VER && sessionStorage.getItem(GUARD_KEY) !== latest) {
             sessionStorage.setItem(GUARD_KEY, latest);
             if ('serviceWorker' in navigator) {
               const regs = await navigator.serviceWorker.getRegistrations();
@@ -31,7 +31,7 @@
               await Promise.all(keys.map(k => caches.delete(k)));
             }
             localStorage.setItem(VER_KEY, latest);
-            location.reload();
+            const u = new URL(location.href); u.searchParams.set('_v', latest); location.replace(u.toString());
           } else if (latest === CUR_VER) {
             localStorage.setItem(VER_KEY, CUR_VER);
           }
@@ -634,6 +634,6 @@
     </nav>
   </div>
 
-  <script src="./app.js?v=20261229d"></script>
+  <script src="./app.js?v=20261229e"></script>
 </body>
 </html>

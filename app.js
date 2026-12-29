@@ -763,7 +763,7 @@
         bodyHtml: '<p class="mb-2">لتفعيل زر Google، أنشئ <b>OAuth Client ID</b> مجاني من Google Cloud Console ثم ضعه في <code class="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 rounded">GOOGLE_CLIENT_ID</code> داخل ملف <code class="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 rounded">app.js</code>.</p><p class="text-xs text-slate-500">يمكنك حالياً استخدام رقم الهاتف + PIN بشكل فوري.</p>',
         confirmLabel: 'حسناً', hideCancel: true
       });
-    } else { initGoogleSignIn(); }
+    } else { if (!document.querySelector('script[src*="gsi/client"]')) { const sc=document.createElement('script'); sc.src='https://accounts.google.com/gsi/client'; sc.async=true; sc.onload=()=>initGoogleSignIn(); document.head.appendChild(sc); } showToast('جاري تحميل Google...', 'info'); initGoogleSignIn(); }
   });
 
   document.getElementById('accountBtn').addEventListener('click', () => {
