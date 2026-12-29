@@ -1,6 +1,6 @@
 (function () {
   const API_URL = 'https://kahrabakv.abdullahjaber1452003.workers.dev';
-  const GOOGLE_CLIENT_ID = ''; // ضع هنا Google OAuth Client ID عند تفعيل تسجيل الدخول بجوجل
+  const GOOGLE_CLIENT_ID = '841397740024-p4k1suk7p992u2j6ckj0plki9cvhq0eb.apps.googleusercontent.com'; // ضع هنا Google OAuth Client ID عند تفعيل تسجيل الدخول بجوجل
   const MINISTRY_REF_RATE = 0.58;
 
   const STORAGE_KEY = 'lb_kahraba_app_v3';
