@@ -1,12 +1,18 @@
 export default {
   async fetch(request, env) {
+    // v11: Strict CORS allowlist & security headers
+    const ALLOWED_ORIGIN_RE = /^https:\/\/(abdullahjaber1452003-maker\.github\.io|[a-z0-9-]+\.pages\.dev)$|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
+    const reqOrigin = request.headers.get('Origin') || '';
+    const allowOrigin = ALLOWED_ORIGIN_RE.test(reqOrigin) ? reqOrigin : 'https://abdullahjaber1452003-maker.github.io';
     const cors = {
-      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Origin': allowOrigin,
+      'Vary': 'Origin',
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Key'
     };
     const secHeaders = {
       'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
       'Referrer-Policy': 'strict-origin-when-cross-origin'
     };
     const jsonRes = (obj, status = 200) =>
@@ -659,6 +665,10 @@ export default {
         const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`);
         if (!verifyRes.ok) return jsonRes({ ok: false, error: 'تعذّر التحقق من حساب Google' }, 401);
         const payload = await verifyRes.json();
+        const EXPECTED_AUD = env.GOOGLE_CLIENT_ID || '841397740024-p4k1suk7p992u2j6ckj0plki9cvhq0eb.apps.googleusercontent.com';
+        if (payload.aud !== EXPECTED_AUD || String(payload.email_verified) !== 'true') {
+          return jsonRes({ ok: false, error: 'توكن Google غير مخصص لهذا التطبيق' }, 401);
+        }
         const sub = payload.sub;
         const email = payload.email || '';
         const name = payload.name || email;
