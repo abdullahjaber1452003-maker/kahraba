@@ -44,6 +44,23 @@
   function applyRemoteConfig(cfg) {
     if (!cfg) return;
     remoteConfig = cfg;
+    (function renderOwnerAdminShortcut() {
+      const settingsTab = document.getElementById('tab-settings');
+      if (!settingsTab) return;
+      let card = document.getElementById('ownerAdminShortcut');
+      if (!cfg.isPro) {
+        if (card) card.classList.add('hidden');
+        return;
+      }
+      if (!card) {
+        card = document.createElement('div');
+        card.id = 'ownerAdminShortcut';
+        card.className = 'mb-3 rounded-3xl border border-blue-200 dark:border-blue-800/60 bg-gradient-to-l from-blue-50 to-white dark:from-blue-950/35 dark:to-slate-900 p-4 flex items-center justify-between gap-3 shadow-xs';
+        card.innerHTML = '<div><div class="text-sm font-extrabold text-blue-950 dark:text-blue-100">⚙️ لوحة إدارة عداد الاشتراك</div><div class="text-[11px] font-bold text-slate-500 dark:text-slate-400">ظاهرة لحسابك فقط (PRO ⭐)</div></div><a href="./admin.html" class="px-4 py-2 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shrink-0">افتح الإدارة ↗</a>';
+        settingsTab.insertBefore(card, settingsTab.firstChild);
+      }
+      card.classList.remove('hidden');
+    })();
     const ad = document.getElementById('adSlotBanner');
     if (ad) {
       ad.classList.toggle('hidden', !cfg.showAdBanner);
