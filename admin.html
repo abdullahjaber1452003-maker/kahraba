@@ -175,6 +175,8 @@
             <input id="userSearch" type="search" placeholder="ابحث بالاسم، الرقم، أو اسم العداد..."
               class="flex-1 px-4 py-2.5 rounded-2xl border border-slate-300 bg-slate-50 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-blue-600" />
             <div class="flex flex-wrap gap-1.5" id="userFilters">
+              <button type="button" onclick="exportUsersCsv()" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0">⬇ CSV</button>
+              
               <button data-f="all" class="uf-btn active px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold">الكل</button>
               <button data-f="due" class="uf-btn px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">مستحق الدفع</button>
               <button data-f="trial" class="uf-btn px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">مهلة مجانية</button>
@@ -189,7 +191,7 @@
         <section id="tab-payments" class="hidden space-y-4">
           <div class="bg-white rounded-3xl border border-slate-200 p-5 space-y-4 shadow-xs">
             <div>
-              <h3 class="font-black text-base">💵 تسجيل دفعة جديدة يدوياً</h3>
+              <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-black text-base">💵 تسجيل دفعة جديدة يدوياً</h3><button type="button" onclick="exportPaymentsCsv()" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">⬇ تصدير المدفوعات CSV</button></div>
               <p class="text-xs text-slate-500 mt-0.5">الدفعات من زر <b>✓ $1 سنة</b> تتسجل تلقائياً هون، وفيك تسجّل أي دفعة يدوية كمان.</p>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
@@ -882,6 +884,46 @@
     });
 
     if (adminKey) loadAll();
-  </script>
+      function downloadCsv(filename, headers, rows) {
+      const escCell = (v) => {
+        let s = String(v ?? '');
+        if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+        return '"' + s.replace(/"/g, '""') + '"';
+      };
+      const lines = [headers.map(escCell).join(',')];
+      rows.forEach(r => lines.push(r.map(escCell).join(',')));
+      const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    }
+
+    window.exportUsersCsv = function() {
+      const rows = (state.users || []).map(u => [
+        u.name || '', u.phone || '', u.email || '',
+        u.isPro ? 'PRO' : (u.status || 'active'),
+        u.meterCount ?? (u.meters ? u.meters.length : 0),
+        u.dueMetersCount ?? 0,
+        u.expiresAt ? new Date(u.expiresAt).toISOString().slice(0, 10) : '',
+        u.referralCount ?? 0
+      ]);
+      downloadCsv('kahraba-users-' + new Date().toISOString().slice(0, 10) + '.csv',
+        ['الاسم','الهاتف','الإيميل','الحالة','العدادات','المستحقة','الانتهاء','الإحالات'], rows);
+    };
+
+    window.exportPaymentsCsv = function() {
+      const rows = (state.payments || []).map(p => [
+        p.at ? new Date(p.at).toISOString().slice(0, 10) : (p.date || ''),
+        p.userName || p.name || '', p.phone || '',
+        p.meterTitle || p.meter || '',
+        p.amountUsd ?? p.amount ?? 0,
+        p.note || ''
+      ]);
+      downloadCsv('kahraba-payments-' + new Date().toISOString().slice(0, 10) + '.csv',
+        ['التاريخ','الاسم','الهاتف','العداد','المبلغ ($)','ملاحظة'], rows);
+    };
+</script>
 </body>
 </html>
