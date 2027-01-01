@@ -9,6 +9,7 @@
 
   let appData = null;
   let authSession = null;
+  let remoteConfig = null;
   let chart = null;
   let archChart = null;
   let sixMonthChart = null;
@@ -42,6 +43,7 @@
   }
   function applyRemoteConfig(cfg) {
     if (!cfg) return;
+    remoteConfig = cfg;
     const ad = document.getElementById('adSlotBanner');
     if (ad) {
       ad.classList.toggle('hidden', !cfg.showAdBanner);
@@ -349,6 +351,18 @@
         if (d.ok && d.meter) {
           renderSharedMeter(d.meter);
           document.getElementById('shBadge').textContent = 'محدّث تلقائياً ✓';
+        } else {
+          const msg = d.error || 'تعذّر تحميل بيانات العداد.';
+          document.getElementById('shBadge').textContent = d.locked ? 'مقفل 🔒' : 'غير متاح';
+          const stEl = document.getElementById('shStatusLabel');
+          if (stEl) stEl.textContent = msg;
+          const ub = document.getElementById('shUnpaidBanner');
+          if (ub) {
+            ub.classList.remove('hidden');
+            ub.innerHTML = `<div class="font-extrabold text-sm">${esc(msg)}</div>${d.locked ? '<div class="text-xs mt-1 opacity-90">لتفعيل رابط العيلة: $1/عداد/سنة عبر Whish: <b class="num">79117048</b></div>' : ''}`;
+          }
+          const rl = document.getElementById('shReadingsList');
+          if (rl) rl.innerHTML = `<p class="py-6 text-center text-sm font-bold text-slate-500">${esc(msg)}</p>`;
         }
       } catch (e) { document.getElementById('shBadge').textContent = 'تعذّر التحديث'; }
     }
@@ -1023,7 +1037,11 @@
   });
 
   document.getElementById('shareFamilyBtn').addEventListener('click', () => {
-    if (typeof remoteConfig === 'object' && remoteConfig && remoteConfig.canShareFamily === false) {
+    if (!authSession || !authSession.token) {
+      showToast('سجّل دخولك أولاً ثم فعّل الاشتراك لاستخدام رابط العيلة', 'error');
+      return;
+    }
+    if (remoteConfig && remoteConfig.canShareFamily === false) {
       const price = remoteConfig.pricePerMeterYear ?? 1;
       const whish = remoteConfig.whishNumber || '79117048';
       showToast(`ميزة رابط العيلة متاحة بعد تفعيل الاشتراك ($${price}/سنة عبر Whish: ${whish})`, 'error');
@@ -1032,8 +1050,7 @@
     if (authSession && authSession.shareId) {
       copyText(`${window.location.origin}${window.location.pathname}?live=${authSession.shareId}`, 'تم نسخ رابط العيلة الثابت — بدون تسجيل دخول!');
     } else {
-      const m = activeMeter(), compact = { settings: m.settings, readings: m.readings.slice(-15), archive: (m.archive || []).slice(0, 3) };
-      copyText(`${window.location.origin}${window.location.pathname}?share=${encodeB64(JSON.stringify(compact))}`, 'تم نسخ رابط العيلة!');
+      showToast('انتظر لحظة حتى تتم المزامنة مع السحابة ثم حاول مجدداً', 'info');
     }
   });
 
