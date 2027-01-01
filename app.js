@@ -421,9 +421,18 @@
       return;
     }
     const tk = Number((v - s.startMeter).toFixed(2)), tu = tk * s.kwhPrice + s.fixedFee;
-    p.innerHTML = gap > 1
+    const sumNow = compute(m);
+    const isSpike = sumNow.rows.length >= 2 && sumNow.avgKwh > 0 && perDay >= sumNow.avgKwh * 1.4 && (perDay - sumNow.avgKwh) >= 1;
+    const spikePct = isSpike ? Math.round(((perDay - sumNow.avgKwh) / sumNow.avgKwh) * 100) : 0;
+    if (isSpike) {
+      p.className = 'p-3 rounded-xl border text-xs bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 flex flex-wrap justify-between gap-2';
+    }
+    const baseHtml = gap > 1
       ? `<span>خلال <b>${gap} أيام</b>: <b class="num">+${fmtNum(dk)} ك.و</b> • المعدل: <b class="num">${fmtNum(perDay)} ك.و/يوم (${fmtUsd(perDay * s.kwhPrice)})</b></span><span>المجموع: <b class="num">${fmtUsd(tu)}</b></span>`
       : `<span>اليوم: <b class="num">+${fmtNum(dk)} ك.و (${fmtUsd(dk * s.kwhPrice)})</b></span><span>المجموع: <b class="num">${fmtUsd(tu)}</b></span>`;
+    p.innerHTML = isSpike
+      ? `${baseHtml}<div class="w-full font-bold text-amber-800 dark:text-amber-300">⚠️ أعلى بـ ${spikePct}% من معدّلك اليومي (${fmtNum(sumNow.avgKwh)} ك.و/يوم) — تأكد من السخان أو الأجهزة!</div>`
+      : baseHtml;
   }
 
   function renderApp() {
@@ -536,6 +545,43 @@
     document.getElementById('calcFee').textContent = fmtUsd(s.fixedFee);
 
     const tbody = document.getElementById('readingsBody');
+    (function renderMissingDaysBanner() {
+      const tblWrap = tbody && tbody.closest('table') ? tbody.closest('table').parentElement : null;
+      if (!tblWrap || !tblWrap.parentElement) return;
+      let mb = document.getElementById('missingDaysBanner');
+      if (!mb) {
+        mb = document.createElement('div');
+        mb.id = 'missingDaysBanner';
+        mb.className = 'hidden mx-4 mb-3 p-3 rounded-2xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/90 dark:bg-amber-950/35 text-xs text-amber-900 dark:text-amber-100';
+        tblWrap.parentElement.insertBefore(mb, tblWrap);
+      }
+      if (sum.rows.length < 2) { mb.classList.add('hidden'); return; }
+      const have = new Set(sum.rows.map(r => r.date));
+      const startIso = sum.rows[0].date;
+      const endIso = sum.rows[sum.rows.length - 1].date;
+      const missing = [];
+      const cur = new Date(startIso + 'T00:00:00Z');
+      const end = new Date(endIso + 'T00:00:00Z');
+      let guard = 0;
+      while (cur < end && guard < 120) {
+        const iso = cur.toISOString().slice(0, 10);
+        if (!have.has(iso)) missing.push(iso);
+        cur.setUTCDate(cur.getUTCDate() + 1);
+        guard++;
+      }
+      if (!missing.length) { mb.classList.add('hidden'); return; }
+      const show = missing.slice(-3).reverse();
+      mb.classList.remove('hidden');
+      mb.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-2"><span class="font-extrabold">📅 فاتك تسجيل ${missing.length} ${missing.length === 1 ? 'يوم' : 'أيام'}:</span><div class="flex flex-wrap gap-1.5">${show.map(d => `<button type="button" data-miss-date="${d}" class="miss-date-btn px-2.5 py-1 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold num text-[11px]">+ ${fmtDate(d)}</button>`).join('')}</div></div>`;
+      mb.querySelectorAll('.miss-date-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const dt = btn.getAttribute('data-miss-date');
+          openEntryModal('');
+          const di = document.getElementById('dateInput');
+          if (di) { di.value = dt; updateLivePreview(); }
+        });
+      });
+    })();
     document.getElementById('tableEmpty').classList.toggle('hidden', sum.rows.length > 0);
     document.getElementById('clearReadingsBtn').classList.toggle('hidden', sum.rows.length === 0);
     tbody.innerHTML = [...sum.rows].reverse().map(r => `
