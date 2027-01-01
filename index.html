@@ -9,7 +9,7 @@
   <script>
     // v12: Silent automatic self-updater (never wipes user data/localStorage)
     (function () {
-      const CUR_VER = '20270101c';
+      const CUR_VER = '20270101d';
       const VER_KEY = 'kahraba_app_ver';
       const GUARD_KEY = 'kahraba_reloaded_for';
       async function checkUpdate() {
@@ -47,8 +47,21 @@
   <meta name="description" content="راقب عداد اشتراك الكهرباء يومياً بلبنان، واحفظ قراءاتك بحسابك الشخصي لتبقى محفوظة دائماً." />
   <meta name="theme-color" content="#0b3b75" />
   <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="عداد الاشتراك" />
+  <meta property="og:title" content="عداد الاشتراك — متابع الكهرباء اليومي في لبنان" />
+  <meta property="og:description" content="راقب عداد اشتراك الكهرباء يومياً بلبنان، واعرف مصروفك بالدولار والليرة، وشارك رابطاً مباشراً مع العيلة." />
+  <meta property="og:image" content="https://abdullahjaber1452003-maker.github.io/kahraba/icon-512.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="عداد الاشتراك — متابع الكهرباء اليومي في لبنان" />
+  <meta name="twitter:description" content="راقب عداد اشتراك الكهرباء يومياً بلبنان وشارك رابطاً مباشراً مع العيلة." />
+  <meta name="twitter:image" content="https://abdullahjaber1452003-maker.github.io/kahraba/icon-512.png" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script>tailwind.config = { darkMode: 'class' };</script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -634,6 +647,6 @@
     </nav>
   </div>
 
-  <script src="./app.js?v=20270101c"></script>
+  <script src="./app.js?v=20270101d"></script>
 </body>
 </html>
